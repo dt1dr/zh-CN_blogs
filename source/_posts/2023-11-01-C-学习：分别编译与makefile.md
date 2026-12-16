@@ -3,7 +3,8 @@ title: C++：分别编译与makefile
 date: 2023-11-01 00:10:12
 tags: [C++, Make]
 categories: 编程
-cover: /img/CppCover.png
+description: 把一个小程序拆成 main.cpp、Apple.cpp 和 print.cpp。手敲了几遍 g++ 之后，终于轮到 make 了。
+cover: /img/CppCover.webp
 series: C++ 学习
 ---
 

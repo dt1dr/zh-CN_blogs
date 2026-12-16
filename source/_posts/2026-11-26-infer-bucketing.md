@@ -4,7 +4,8 @@ date: 2026-11-26 14:10:00
 tags: [CUDA, PyTorch, Inference]
 mathjax: true
 categories: [系统, 推理与算子]
-cover: /img/MLsysCover2.jpg
+description: 这次给两层 MLP 做分桶。batch size 从 130 补到 256，只慢了 5%。从 300 补到 512，慢了 40%。
+cover: /img/MLsysCover2.webp
 series: 推理与算子
 ---
 

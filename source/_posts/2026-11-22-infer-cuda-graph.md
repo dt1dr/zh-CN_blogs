@@ -4,7 +4,8 @@ date: 2026-11-22 11:30:00
 tags: [CUDA, PyTorch, Inference]
 mathjax: true
 categories: [系统, 推理与算子]
-cover: /img/MLsysCover2.jpg
+description: 同一段推理代码，B=1 时 CUDA Graph 加速了 3.92 倍，B=4096 时只剩下 1.07 倍。记录一下实验过程和踩到的坑。
+cover: /img/MLsysCover2.webp
 series: 推理与算子
 ---
 

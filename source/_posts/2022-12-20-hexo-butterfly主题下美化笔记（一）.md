@@ -3,7 +3,8 @@ title: hexo+butterfly主题下美化笔记
 date: 2022-12-20 20:15:57
 tags: [Hexo, Butterfly]
 categories: 开发工具
-cover: /img/img20221220025439.png
+description: 博客装修笔记（一）。副标题、主页背景图和侧边栏。用的是 Hexo 6.3.0 和 Butterfly 4.5.1。
+cover: /img/HexoCover.webp
 ---
 
 # hexo+butterfly 主题 博客装修笔记（一） 副标题、背景图和侧边栏

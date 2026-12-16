@@ -4,7 +4,8 @@ date: 2026-12-04 10:45:00
 tags: [CUDA, Triton, TileLang]
 mathjax: true
 categories: [系统, 推理与算子]
-cover: /img/MLsysCover2.jpg
+description: 在 RTX 5080 上跑 4096 阶方阵乘法，朴素版 CUDA C 只跑到 cuBLAS 的 4%，Triton 和 TileLang 都跑到了九成以上。
+cover: /img/MLsysCover2.webp
 series: 推理与算子
 ---
 
