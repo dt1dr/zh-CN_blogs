@@ -1,9 +1,9 @@
 ---
-title: hexo+butterfly主题下美化笔记（一）
+title: hexo+butterfly主题下美化笔记
 date: 2022-12-20 20:15:57
 tags: [Hexo, Butterfly]
-categories: 编程
-cover: https://s2.loli.net/2022/12/20/krHvmQJnU48Kgz6.png
+categories: 开发工具
+cover: /img/img20221220025439.png
 ---
 
 # hexo+butterfly 主题 博客装修笔记（一） 副标题、背景图和侧边栏

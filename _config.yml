@@ -8,7 +8,7 @@ subtitle: "云自无心水自闲" # 副标题
 description: # 描述
 author: dt1dr
 language: zh-CN
-timezone:
+timezone: America/Chicago
 
 # URL
 ## Set your site url here. For example, if you use GitHub Page, set url as 'https://username.github.io/project'

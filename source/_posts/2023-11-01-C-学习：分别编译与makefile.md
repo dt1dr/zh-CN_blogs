@@ -1,5 +1,5 @@
 ---
-title: C++学习：分别编译与makefile
+title: C++：分别编译与makefile
 date: 2023-11-01 00:10:12
 tags: [C++, Make]
 categories: 编程
