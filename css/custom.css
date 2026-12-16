@@ -1,0 +1,826 @@
+/* Site-specific tweaks on top of Butterfly. Loaded by scripts/custom-css.js. */
+
+:root {
+  --global-bg: #fcfbf7;
+  --card-bg: var(--global-bg);
+  --font-color: #413e40;
+  --text-highlight-color: #28232d;
+  --card-meta: #6a6567;
+  --accent: #286653;
+  --violet: #665396;
+  --rose: #9c3756;
+  --rule: #dcd7cf;
+  --aside-highlight: #eaf1eb;
+  --tbl-zebra: #316e5509;
+  --tbl-row-hover: rgba(49, 112, 86, 0.1);
+  --tbl-head-rule: rgba(49, 112, 86, 0.45);
+}
+
+[data-theme='dark'] {
+  --global-bg: #1c1b22;
+  --card-bg: var(--global-bg);
+  --sidebar-bg: #26242e;
+  --font-color: #e2dfdd;
+  --text-highlight-color: #faf6ec;
+  --card-meta: #bbb6bd;
+  --accent: #8bd1b5;
+  --violet: #c3b5ff;
+  --rose: #ff9bb2;
+  --rule: #45414a;
+  --aside-highlight: #273632;
+  --tbl-zebra: rgba(255, 255, 255, 0.03);
+  --tbl-row-hover: rgba(255, 255, 255, 0.07);
+  --tbl-head-rule: rgba(255, 255, 255, 0.35);
+}
+
+/* Butterfly wraps data tables in .table-wrap but leaves code layout tables bare. */
+
+/* Scrollbar only when the table is actually wider than the column. */
+#article-container .table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Digits share one width, so right-aligned columns line up on the decimal. */
+#article-container .table-wrap > table {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95em;
+  line-height: 1.6;
+}
+
+#article-container .table-wrap > table thead th {
+  font-weight: 600;
+  white-space: nowrap;
+  border-bottom: 2px solid var(--tbl-head-rule);
+}
+
+#article-container .table-wrap > table th,
+#article-container .table-wrap > table td {
+  padding: 7px 14px;
+}
+
+/* Numeric columns (marked emits align="right" for `---:`) never wrap. */
+#article-container .table-wrap > table th[align='right'],
+#article-container .table-wrap > table td[align='right'] {
+  white-space: nowrap;
+}
+
+#article-container .table-wrap > table tbody tr:nth-child(even) {
+  background: var(--tbl-zebra);
+}
+
+#article-container .table-wrap > table tbody tr {
+  transition: background-color 0.2s;
+}
+
+#article-container .table-wrap > table tbody tr:hover {
+  background: var(--tbl-row-hover);
+}
+
+/* Bold cells are the result the text points at: give them the accent colour. */
+#article-container .table-wrap > table td strong {
+  color: var(--accent);
+}
+
+/* The theme's dark-mode grid lines are near white; soften them. */
+[data-theme='dark'] #article-container .table-wrap > table,
+[data-theme='dark'] #article-container .table-wrap > table th,
+[data-theme='dark'] #article-container .table-wrap > table td {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* On phones, text columns keep a readable width and the table scrolls
+   sideways instead of squeezing a column to two characters per line. */
+@media screen and (max-width: 768px) {
+  #article-container .table-wrap > table th:not([align='right']),
+  #article-container .table-wrap > table td:not([align='right']) {
+    min-width: 7em;
+  }
+}
+
+#article-container .highlight-tools i:is(:hover, :focus-visible) {
+  color: var(--accent);
+}
+
+/* ---------- Display math ---------- */
+
+#article-container mjx-container[display] {
+  margin: 1.1em 0 !important;
+  padding-block: .35em;
+}
+
+/* ---------- Homepage series card (scripts/home-series-card.js) ---------- */
+
+#aside-content .card-series-nav .series-nav-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#aside-content .card-series-nav .series-nav-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  line-height: 1.5;
+  gap: 2px 6px;
+  color: var(--font-color);
+}
+
+#aside-content .card-series-nav .series-nav-name {
+  flex: 1 0 auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+#aside-content .card-series-nav .series-nav-meta {
+  flex: none;
+  color: var(--card-meta);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#aside-content .card-series-nav .series-nav-link:is(:hover, :focus-visible) .series-nav-meta {
+  color: inherit;
+}
+
+/* ---------- Gradient page headers (scripts/header-gradients.js) ---------- */
+
+/* The theme darkens every header image by 30%; on a flat gradient that only
+   muddies the colour. Keep a light veil, plus fine grain against banding. */
+#page-header.not-home-page[style*='gradient']::before {
+  background-color: rgba(0, 0, 0, 0.06);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px;
+}
+
+[data-theme='dark'] #page-header.not-home-page[style*='gradient']::before {
+  background-color: rgba(0, 0, 0, 0.38);
+}
+
+#page-header.not-home-page[style*='gradient'] #site-title {
+  letter-spacing: 0.08em;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.22);
+}
+
+/* ---------- Constructivist headers: 时间轴 / 分类 / 标签 ----------
+   Images from scripts/constructivist-headers.js; matched by their path. */
+
+/* Same colours as PALETTES in the script: paper, band (title shadow), ink. */
+#page-header[style*='/img/headers/archives.svg'] {
+  /* 古明地恋 */
+  --cx-paper: #f3ead0;
+  --cx-red: #43906c;
+  --cx-black: #26232b;
+}
+
+#page-header[style*='/img/headers/categories.svg'] {
+  /* 古明地觉 */
+  --cx-paper: #f2e7ee;
+  --cx-red: #c4456c;
+  --cx-black: #2d2438;
+}
+
+#page-header[style*='/img/headers/tags.svg'] {
+  /* 雾雨魔理沙 */
+  --cx-paper: #f4f1e6;
+  --cx-red: #e3b23c;
+  --cx-black: #1f1c1a;
+}
+
+/* The artwork is already high-contrast: no dark mask in light mode. */
+#page-header[style*='/img/headers/']::before {
+  background-color: transparent;
+}
+
+[data-theme='dark'] #page-header[style*='/img/headers/']::before {
+  background-color: rgba(0, 0, 0, 0.42);
+}
+
+/* Title: a black block tilted along the red band, with a red offset shadow. */
+#page-header[style*='/img/headers/'] #page-site-info {
+  top: auto;
+  bottom: 118px;
+  padding: 0 0 0 max(20px, 7vw);
+  text-align: left;
+}
+
+#page-header[style*='/img/headers/'] #site-title {
+  display: inline-block;
+  margin: 0;
+  padding: 0.14em 0.5em 0.18em 0.82em;
+  background: var(--cx-black);
+  box-shadow: 0.32em 0.32em 0 var(--cx-red);
+  color: var(--cx-paper);
+  font-weight: 900;
+  letter-spacing: 0.32em;
+  text-shadow: none;
+  transform: rotate(-12deg);
+  transform-origin: left bottom;
+}
+
+@media screen and (max-width: 768px) {
+  #page-header[style*='/img/headers/'] #page-site-info {
+    bottom: 70px;
+  }
+
+  #page-header[style*='/img/headers/'] #site-title {
+    font-size: 2em;
+  }
+}
+
+/* Light ground: dark nav text until the nav turns into the fixed bar. */
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav #blog-info,
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav .site-name,
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav #menus > .menus_items > .menus_item > a,
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav #menus > .menus_items > .menus_item > span.site-page,
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav #search-button span,
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav #toggle-menu,
+html:not([data-theme='dark']) #page-header[style*='/img/headers/']:not(.nav-fixed) #nav #toggle-menu span.site-page {
+  color: var(--cx-black);
+  text-shadow: none;
+}
+
+/* ---------- Article list ---------- */
+#content-inner {
+  padding: 44px 28px 72px;
+  max-width: 1180px;
+}
+
+#content-inner > div:first-child:not(.nc),
+#aside-content .card-widget,
+#recent-posts .recent-post-item {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#content-inner > div:first-child:not(.nc) {
+  padding: 0;
+  min-width: 0;
+}
+
+.feed-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--text-highlight-color);
+}
+
+.feed-heading h2 {
+  margin: 0;
+  line-height: 1.4;
+  font-size: 23px;
+  letter-spacing: .1em;
+}
+
+.feed-heading a {
+  color: var(--accent);
+  text-underline-offset: 5px;
+  text-decoration: underline;
+}
+
+#recent-posts .recent-post-item {
+  align-items: center;
+  height: auto;
+  margin: 0;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+#recent-posts .recent-post-item .post_cover {
+  position: relative;
+  width: 32%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+}
+
+#recent-posts .post_cover a {
+  position: absolute;
+  inset: 0;
+}
+
+#recent-posts .recent-post-item:hover .post-bg {
+  transform: none;
+  opacity: .9;
+}
+
+#recent-posts .recent-post-item > .recent-post-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 0 0 clamp(22px, 2.3vw, 34px);
+  min-width: 0;
+  width: auto;
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .article-meta-wrap {
+  order: -1;
+  margin: 0 0 9px;
+  font-size: 13px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .article-meta-wrap .article-meta-separator {
+  margin: 0 10px;
+  color: var(--card-meta);
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .article-meta-wrap .fa-inbox {
+  display: none;
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .article-meta-wrap a {
+  color: var(--accent);
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .article-title {
+  display: block;
+  font-size: clamp(20px, 1.6vw, 23px);
+  font-weight: 700;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .article-title:hover {
+  color: var(--accent);
+}
+
+#recent-posts .recent-post-item > .recent-post-info > .content {
+  -webkit-line-clamp: 4;
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.85;
+  text-wrap: pretty;
+}
+
+#article-container {
+  font-size: 16px;
+  line-height: 1.95;
+}
+
+#article-container > :first-child {
+  margin-top: 0;
+}
+
+#article-container h2:not(:first-child) {
+  margin-top: 1.9em;
+}
+
+#article-container h2 {
+  margin-bottom: .8em;
+  padding-left: .72em;
+  border-left: 4px solid var(--accent);
+  line-height: 1.45;
+  font-size: 1.42em;
+  scroll-margin-top: 76px;
+}
+
+#article-container a:not(.headerlink, .btn) {
+  color: var(--accent);
+}
+
+#footer {
+  background-color: #292731;
+}
+
+#page .category-list {
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
+  columns: 2;
+  column-gap: 36px;
+}
+
+#page .category-list > li {
+  break-inside: avoid;
+  margin: 0 0 14px;
+}
+
+#page .category-list > li > a {
+  font-weight: 650;
+}
+
+#page .category-list li::before {
+  border-color: #c4456c;
+}
+
+#page .category-list-child {
+  font-size: 15px;
+}
+
+/* Keep Butterfly's shuffled order, frequency-based type and inline palette. */
+#page .tag-cloud-list {
+  max-width: 52em;
+  margin: 0 auto;
+  text-wrap: balance;
+}
+
+#page .tag-cloud-list a {
+  max-width: calc(100% - 10px);
+  vertical-align: middle;
+  filter: none;
+  border-radius: 4px;
+  padding: .22em .68em;
+  line-height: 1.5;
+  font-weight: 500;
+  transition: transform .18s, background-color .18s;
+}
+
+#page .tag-cloud-list a:not(:hover) {
+  opacity: 1;
+  transform: none;
+}
+
+#page .tag-cloud-list a:is(:hover, :focus-visible) {
+  color: white !important;
+  background: #393047 !important;
+  box-shadow: 0 2px 0 #e3b23c;
+  transform: translateY(-2px);
+  outline-color: var(--violet);
+}
+
+.article-sort-item-title {
+  display: block;
+  font-weight: 550;
+}
+
+@media (max-width: 768px) {
+  .article-sort-title {
+    line-height: 1.45;
+    font-size: 1.32em;
+  }
+
+  .article-sort-item {
+    margin-left: 0;
+  }
+
+  .article-sort-item::before {
+    left: -27px;
+  }
+
+  #page .category-list {
+    columns: 1;
+  }
+
+  .article-sort-item-info {
+    min-width: 0;
+    padding-right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Shared typography and links */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+}
+
+a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+#content-inner a:hover {
+  color: var(--rose);
+}
+
+#recent-posts .article-meta-wrap .fa-calendar-alt,
+#aside-content .item-headline > i {
+  display: none;
+}
+
+#recent-posts .article-meta-wrap time {
+  color: var(--rose);
+  letter-spacing: .065em;
+  font-weight: 600;
+}
+
+#recent-posts .article-meta-wrap .article-meta-link {
+  font-size: .8em;
+}
+
+/* Profile and series index */
+/* Leave a gutter for row highlights without moving the column's text.
+   The theme applies a second shadow on hover and changes category padding. */
+#aside-content {
+  --card-hover-box-shadow: none;
+  --toc-link-color: var(--font-color);
+  --gutter: 12px;
+}
+
+#aside-content .card-widget {
+  padding: 10px var(--gutter);
+  margin: -10px calc(-1 * var(--gutter)) 26px;
+}
+
+#aside-content .card-widget .series-nav-link,
+#aside-content .card-widget .aside-list > .aside-list-item,
+#aside-content .card-widget.card-categories ul.card-category-list > .card-category-list-item a,
+#aside-content #card-toc .toc-content .toc-link {
+  margin: 3px 0;
+  padding: 7px var(--gutter);
+  border: none;
+  border-radius: 0;
+  transition: background-color .18s, color .18s, box-shadow .18s;
+}
+
+#aside-content .card-widget :is(.series-nav-list, .aside-list, ul.card-category-list:not(.child)) {
+  margin-inline: calc(-1 * var(--gutter));
+}
+
+#aside-content .card-widget .series-nav-link:is(:hover, :focus-visible),
+#aside-content .card-widget .aside-list > .aside-list-item:is(:hover, :focus-within),
+#aside-content .card-categories ul.card-category-list > .card-category-list-item a:is(:hover, :focus-visible),
+#aside-content #card-toc .toc-content .toc-link:is(:hover, :focus-visible, .active) {
+  background: var(--aside-highlight);
+  color: var(--accent);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+#aside-content .card-widget .aside-list > .aside-list-item:not(:last-child) {
+  border-bottom: none;
+}
+
+#aside-content .aside-list > .aside-list-item:is(:hover, :focus-within) .content > .title {
+  color: var(--accent);
+}
+
+#aside-content .aside-list .thumbnail img:hover {
+  transform: none;
+}
+
+#aside-content #card-toc .toc-content {
+  margin: 0 calc(-1 * var(--gutter));
+  width: auto;
+  overflow-y: auto;
+}
+
+#aside-content #card-toc .toc-content > ol {
+  margin: 0 !important;
+}
+
+#aside-content .card-more-btn:hover {
+  animation: none;
+}
+
+@media (max-width: 900px) {
+  #aside-content #card-toc {
+    margin: 0;
+    padding: 18px;
+    background: var(--card-bg);
+    border: 1px solid var(--rule);
+    box-shadow: 0 6px 24px #1f18301c;
+  }
+}
+
+#aside-content .card-info {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  column-gap: 18px;
+  align-items: center;
+  text-align: left;
+}
+
+#aside-content .avatar-img {
+  grid-row: 1 / 3;
+  width: 76px;
+  height: 76px;
+}
+
+.avatar-img img:hover {
+  transform: none;
+}
+
+#aside-content .card-info .author-info-name {
+  align-self: end;
+  line-height: 1.4;
+  font-weight: 650;
+  color: var(--text-highlight-color);
+}
+
+#aside-content .card-info #card-info-btn {
+  grid-area: 2 / 2;
+  align-self: start;
+  margin: 0;
+  background: none;
+  color: var(--violet);
+  width: max-content;
+  line-height: 2;
+}
+
+#aside-content .card-info #card-info-btn::before,
+#aside-content .card-info #card-info-btn::after {
+  display: none;
+}
+
+#aside-content .card-info #card-info-btn:is(:hover, :focus-visible) {
+  background: none;
+  box-shadow: none;
+  transform: none;
+  color: var(--rose);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+#aside-content .card-info #card-info-btn:hover i {
+  animation: none;
+}
+
+#aside-content .card-info #card-info-btn i + span {
+  margin: 0;
+  padding-left: 7px;
+}
+
+#aside-content .card-info .author-info-description,
+#aside-content .card-info .site-data {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+}
+
+#aside-content .card-info .site-data a:is(:hover, :focus-visible) div {
+  color: var(--rose) !important;
+}
+
+#aside-content .card-info .site-data {
+  border-block: 1px solid var(--rule);
+  padding: 10px 0;
+  text-align: center;
+}
+
+#aside-content .site-data a div {
+  display: inline;
+  font-size: 14px;
+}
+
+#aside-content .site-data .length-num {
+  margin-left: 6px;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+#aside-content .item-headline {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--text-highlight-color);
+  margin-bottom: 8px;
+  color: var(--text-highlight-color);
+  font-weight: 650;
+  letter-spacing: .09em;
+}
+
+#aside-content .item-headline span {
+  margin: 0;
+}
+
+#pagination .pagination > :not(.space) {
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--font-color);
+}
+
+#pagination .pagination .page-number.current {
+  color: var(--rose);
+  border-bottom: 2px solid currentColor;
+  font-weight: 700;
+}
+
+#rightside > div > button {
+  background: var(--global-bg);
+  color: var(--accent);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+}
+
+#rightside > div > button:hover {
+  color: var(--rose);
+  background: var(--global-bg);
+}
+
+/* The only illustrated header added here belongs to About. */
+#page-header[style*='/img/koishi.webp'] {
+  height: clamp(300px, 33.333vw, 560px);
+  background-position: 60% 40%;
+}
+
+#page-header[style*='/img/koishi.webp']::before {
+  background: linear-gradient(#0b163a80, transparent 30%);
+}
+
+#page-header[style*='/img/koishi.webp'] #page-site-info {
+  top: 41%;
+  width: 46%;
+}
+
+#page-header[style*='/img/koishi.webp'] #site-title {
+  letter-spacing: .18em;
+}
+
+#article-container #插画出处 + ul {
+  padding-left: 1.3em;
+  font-size: .94em;
+}
+
+#article-container #插画出处 + ul a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (min-width: 901px) {
+  #content-inner > div:first-child {
+    width: 71%;
+  }
+
+  #aside-content {
+    width: 29%;
+    padding-left: clamp(38px, 5vw, 72px);
+  }
+}
+
+@media (max-width: 900px) {
+  body:has(#recent-posts) #rightside.rightside-show {
+    left: 6px;
+    right: auto;
+    transform: none;
+  }
+
+  #aside-content .card-info {
+    margin-top: 18px;
+  }
+
+  #aside-content .card-info .site-data {
+    max-width: 340px;
+  }
+}
+
+@media (max-width: 768px) {
+  #content-inner {
+    padding: 28px 20px 52px;
+  }
+
+  .feed-heading h2 {
+    font-size: 20px;
+  }
+
+  #recent-posts .recent-post-item {
+    flex-direction: row;
+    padding: 22px 0;
+  }
+}
+
+@media (max-width: 580px) {
+  #recent-posts .recent-post-item {
+    align-items: flex-start;
+  }
+
+  #recent-posts .recent-post-item .post_cover {
+    width: min(30%, 115px);
+    aspect-ratio: 1;
+  }
+
+  #recent-posts .recent-post-item > .recent-post-info {
+    padding-left: 16px;
+  }
+
+  #recent-posts .recent-post-item > .recent-post-info > .article-title {
+    font-size: 18px;
+    line-height: 1.55;
+  }
+
+  #recent-posts .recent-post-item > .recent-post-info > .article-meta-wrap {
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+
+  #recent-posts .recent-post-item > .recent-post-info > .content {
+    display: none;
+  }
+
+  #recent-posts .article-meta-wrap .article-meta__categories:not(:last-child),
+  #recent-posts .article-meta-wrap .article-meta-link {
+    display: none;
+  }
+
+  #page-header[style*='/img/koishi.webp'] {
+    background-position: 84% 40%;
+  }
+
+  #page-header[style*='/img/koishi.webp'] #page-site-info {
+    width: 100%;
+    top: auto;
+    bottom: 24px;
+  }
+
+  #page-header[style*='/img/koishi.webp']::before {
+    background: linear-gradient(#0b163a88, transparent 30% 57%, #0b163abf);
+  }
+}

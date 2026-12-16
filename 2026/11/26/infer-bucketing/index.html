@@ -1,0 +1,895 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>推理运行时：动态步数、图缓存与形状分桶 | Dfexsite</title><meta name="author" content="dt1dr"><meta name="copyright" content="dt1dr"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="这次给两层 MLP 做分桶。batch size 从 130 补到 256，只慢了 5%。从 300 补到 512，慢了 40%。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="推理运行时：动态步数、图缓存与形状分桶">
+<meta property="og:url" content="https://dt1dr.github.io/zh-CN_blogs/2026/11/26/infer-bucketing/index.html">
+<meta property="og:site_name" content="Dfexsite">
+<meta property="og:description" content="这次给两层 MLP 做分桶。batch size 从 130 补到 256，只慢了 5%。从 300 补到 512，慢了 40%。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://dt1dr.github.io/zh-CN_blogs/img/MLsysCover2.webp">
+<meta property="article:published_time" content="2026-11-26T20:10:00.000Z">
+<meta property="article:modified_time" content="2026-12-16T08:46:47.011Z">
+<meta property="article:author" content="dt1dr">
+<meta property="article:tag" content="CUDA">
+<meta property="article:tag" content="Inference">
+<meta property="article:tag" content="PyTorch">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://dt1dr.github.io/zh-CN_blogs/img/MLsysCover2.webp"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "推理运行时：动态步数、图缓存与形状分桶",
+  "url": "https://dt1dr.github.io/zh-CN_blogs/2026/11/26/infer-bucketing/",
+  "image": "https://dt1dr.github.io/zh-CN_blogs/img/MLsysCover2.webp",
+  "datePublished": "2026-11-26T20:10:00.000Z",
+  "dateModified": "2026-12-16T08:46:47.011Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dt1dr",
+      "url": "https://dt1dr.github.io/zh-CN_blogs"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/zh-CN_blogs/img/favicon.png"><link rel="canonical" href="https://dt1dr.github.io/zh-CN_blogs/2026/11/26/infer-bucketing/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/zh-CN_blogs/css/index.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        try {
+          const data = { value }
+
+          if (ttl != null) {
+            data.expiry = Date.now() + ttl * 86400000
+          }
+
+          localStorage.setItem(key, JSON.stringify(data))
+        } catch (e) {
+          console.error(e)
+        }
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', 'undefined')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', 'undefined')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/zh-CN_blogs/',
+  algolia: undefined,
+  localSearch: {"path":"/zh-CN_blogs/search.json","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":true,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '推理运行时：动态步数、图缓存与形状分桶',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><!-- hexo injector head_end start --><link rel="stylesheet" href="/zh-CN_blogs/css/custom.css"><!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/zh-CN_blogs/img/avatar.jpg" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/zh-CN_blogs/archives/"><div class="headline">文章</div><div class="length-num">22</div></a><a href="/zh-CN_blogs/tags/"><div class="headline">标签</div><div class="length-num">23</div></a><a href="/zh-CN_blogs/categories/"><div class="headline">分类</div><div class="length-num">10</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-folder"></i><span> 归档</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/zh-CN_blogs/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/about/"><i class="fa-fw fas fa-heart"></i><span> 关于博主</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/zh-CN_blogs/img/MLsysCover2.webp);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/zh-CN_blogs/"><span class="site-name">Dfexsite</span></a><a class="nav-page-title" href="/zh-CN_blogs/"><span class="site-name">推理运行时：动态步数、图缓存与形状分桶</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-folder"></i><span> 归档</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/zh-CN_blogs/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/about/"><i class="fa-fw fas fa-heart"></i><span> 关于博主</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">推理运行时：动态步数、图缓存与形状分桶</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-11-26T20:10:00.000Z" title="发表于 2026-11-26 14:10:00">2026-11-26</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-16T08:46:47.011Z" title="更新于 2026-12-16 02:46:47">2026-12-16</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/zh-CN_blogs/categories/%E7%B3%BB%E7%BB%9F/">系统</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/zh-CN_blogs/categories/%E7%B3%BB%E7%BB%9F/%E6%8E%A8%E7%90%86%E4%B8%8E%E7%AE%97%E5%AD%90/">推理与算子</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><h2 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h2><p>把一段推理循环录成 CUDA Graph，在小 batch 下靠省掉 CPU 提交开销能拿到接近 4 倍加速，但这里藏着一个前提：batch size（<code>B</code>）和迭代步数（<code>T</code>）都是写死的。</p>
+<p>线上请求的 <code>(B, T)</code> 不会乖乖落在 benchmark 测过的那几个点上。手工捕获的 CUDA Graph 在 capture 时就已经锁死了节点数量与依赖关系（由 <code>T</code> 决定）、每个节点选中的 kernel（不同 <code>B</code> 可能触发不同的 cuBLAS GEMM 实现）、读写的显存地址，以及每个 kernel 的 <code>gridDim</code>、<code>blockDim</code> 与维度参数。replay 时能变的只有这些地址里的数值。CUDA 虽然提供原地更新节点参数的接口，但只能改已有节点参数，没法改图结构，这里暂不讨论。</p>
+<p>如果给每个 <code>(B, T)</code> 都单独录一张图，capture 本身耗时，每张实例化后的图和绑定的静态 buffer 也会持续占显存（<code>torch.cuda.graph</code> 支持通过 <code>pool</code> 参数共享内存池来缓解）。组合一多，显存里就会囤积大量低频图。工程上的常规做法是只常驻少数固定形状的图：动态 <code>T</code> 靠外层循环拆步，动态 <code>B</code> 靠 padding 落到最近的 bucket。这两种折中各自会引入额外开销，下面分两组实验量化。</p>
+<h2 id="实验设定"><a href="#实验设定" class="headerlink" title="实验设定"></a>实验设定</h2><p>测试模型是一个两层迭代 MLP，循环执行 <code>T</code> 次：</p>
+<p>$$<br>x_{t+1} &#x3D; \operatorname{ReLU}(x_t W_1) W_2 + 0.01, \qquad x_t \in \mathbb{R}^{B \times 256}, \quad W_1 \in \mathbb{R}^{256 \times 512}, \quad W_2 \in \mathbb{R}^{512 \times 256}<br>$$</p>
+<p><code>B</code> 决定矩阵形状，<code>T</code> 决定循环步数。下面分别固定一个变量：先固定 <code>B=1</code> 测动态 <code>T</code>，再固定 <code>T=8</code> 测动态 <code>B</code>。</p>
+<p>测试环境为 <strong>NVIDIA GeForce RTX 5080（Blackwell &#x2F; sm_120，显存超频至 33 Gbps），PyTorch 2.15.0+cu132，CUDA 13.2，FP32（关闭 TF32）</strong>。输入张量预先在显存中，下文 <code>wall_us</code> 包含设备端输入拷贝、提交与同步等待，不含首次 capture；每组预热 10 次后取 60 次中位数。</p>
+<p>基础的模型与计时函数（<code>step_</code>、<code>make_buffers</code>、<code>make_eager</code>、<code>bench</code>）直接复用同系列的固定形状实验，这里只列出新增和修改的两个辅助函数：<code>capture()</code> 增加可选参数 <code>capture_ms_out</code>，单独记录捕获上下文加同步的耗时（不含前期 buffer 分配与预热）；<code>make_replay()</code> 支持连续 replay 多次。</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> time</span><br><span class="line"><span class="keyword">import</span> numpy <span class="keyword">as</span> np</span><br><span class="line"><span class="keyword">import</span> pandas <span class="keyword">as</span> pd</span><br><span class="line"><span class="keyword">import</span> torch</span><br><span class="line"></span><br><span class="line"><span class="comment"># W1, W2, step_, make_buffers, make_eager, bench 沿用《推理运行时：图执行下的提交开销、隐式同步与显存管理》中的实现</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">capture</span>(<span class="params">B, T, capture_ms_out=<span class="literal">None</span></span>):</span><br><span class="line">    state, act = make_buffers(B)</span><br><span class="line">    side = torch.cuda.Stream()</span><br><span class="line">    side.wait_stream(torch.cuda.current_stream())</span><br><span class="line">    <span class="keyword">with</span> torch.cuda.stream(side):</span><br><span class="line">        <span class="keyword">for</span> _ <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">3</span>):</span><br><span class="line">            step_(state, act)</span><br><span class="line">    torch.cuda.current_stream().wait_stream(side)</span><br><span class="line"></span><br><span class="line">    graph = torch.cuda.CUDAGraph()</span><br><span class="line">    t0 = time.perf_counter()</span><br><span class="line">    <span class="keyword">with</span> torch.cuda.graph(graph):</span><br><span class="line">        <span class="keyword">for</span> _ <span class="keyword">in</span> <span class="built_in">range</span>(T):</span><br><span class="line">            step_(state, act)</span><br><span class="line">    <span class="keyword">if</span> capture_ms_out <span class="keyword">is</span> <span class="keyword">not</span> <span class="literal">None</span>:</span><br><span class="line">        torch.cuda.synchronize()</span><br><span class="line">        capture_ms_out.append((time.perf_counter() - t0) * <span class="number">1e3</span>)</span><br><span class="line">    <span class="keyword">return</span> graph, state, act</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">make_replay</span>(<span class="params">plan, repeats=<span class="number">1</span></span>):</span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">run</span>(<span class="params">src</span>):</span><br><span class="line">        plan[<span class="number">1</span>].copy_(src)</span><br><span class="line">        <span class="keyword">for</span> _ <span class="keyword">in</span> <span class="built_in">range</span>(repeats):</span><br><span class="line">            plan[<span class="number">0</span>].replay()</span><br><span class="line">    <span class="keyword">return</span> run, plan[<span class="number">1</span>]</span><br></pre></td></tr></table></figure>
+
+<h2 id="动态步数：Step-Graph-与-Full-Graph"><a href="#动态步数：Step-Graph-与-Full-Graph" class="headerlink" title="动态步数：Step Graph 与 Full Graph"></a>动态步数：Step Graph 与 Full Graph</h2><p>处理动态 <code>T</code> 有两种直接写法：</p>
+<ul>
+<li><strong>Full Graph</strong>：按具体 <code>T</code> 录完整循环（<code>T=4</code> 录 4 步，<code>T=16</code> 录 16 步）。每次请求只需一次 <code>replay()</code>，代价是每种 <code>T</code> 都要常驻一张图。</li>
+<li><strong>Step Graph</strong>：只录单步计算，把循环留在 Python 里，每次请求连续 <code>replay()</code> <code>T</code> 次。图只需要一张，代价是每步都要付一次 graph launch 开销。</li>
+</ul>
+<p>对比 Eager、Step Graph 和 Full Graph 三种提交粒度：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line">B = <span class="number">1</span></span><br><span class="line">STEP_COUNTS = [<span class="number">1</span>, <span class="number">2</span>, <span class="number">4</span>, <span class="number">8</span>, <span class="number">16</span>, <span class="number">32</span>]</span><br><span class="line">src = torch.randn(B, D, device=<span class="string">&quot;cuda&quot;</span>)</span><br><span class="line"></span><br><span class="line">one_step = capture(B, <span class="number">1</span>)</span><br><span class="line">full_by_T, capture_ms, rows = &#123;&#125;, &#123;&#125;, []</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> T <span class="keyword">in</span> STEP_COUNTS:</span><br><span class="line">    elapsed = []</span><br><span class="line">    full_by_T[T] = capture(B, T, capture_ms_out=elapsed)</span><br><span class="line">    capture_ms[T] = elapsed[<span class="number">0</span>]</span><br><span class="line">    modes = &#123;</span><br><span class="line">        <span class="string">&quot;eager&quot;</span>: make_eager(B, T),</span><br><span class="line">        <span class="string">&quot;step graph&quot;</span>: make_replay(one_step, repeats=T),</span><br><span class="line">        <span class="string">&quot;full graph&quot;</span>: make_replay(full_by_T[T]),</span><br><span class="line">    &#125;</span><br><span class="line">    outs = []</span><br><span class="line">    <span class="keyword">for</span> mode, (run, out) <span class="keyword">in</span> modes.items():</span><br><span class="line">        run(src); torch.cuda.synchronize()</span><br><span class="line">        outs.append(out.clone())</span><br><span class="line">        rows.append(&#123;<span class="string">&quot;T&quot;</span>: T, <span class="string">&quot;mode&quot;</span>: mode, <span class="string">&quot;wall_us&quot;</span>: bench(run, src)[<span class="number">2</span>]&#125;)</span><br><span class="line">    <span class="keyword">assert</span> <span class="built_in">all</span>(torch.allclose(outs[<span class="number">0</span>], x, rtol=<span class="number">1e-4</span>, atol=<span class="number">1e-4</span>) <span class="keyword">for</span> x <span class="keyword">in</span> outs[<span class="number">1</span>:])</span><br><span class="line"></span><br><span class="line">results = pd.DataFrame(rows)</span><br><span class="line"><span class="keyword">for</span> mode, group <span class="keyword">in</span> results.groupby(<span class="string">&quot;mode&quot;</span>):</span><br><span class="line">    slope, fixed = np.polyfit(group[<span class="string">&quot;T&quot;</span>], group[<span class="string">&quot;wall_us&quot;</span>], <span class="number">1</span>)</span><br><span class="line">    <span class="built_in">print</span>(<span class="string">f&quot;<span class="subst">&#123;mode:11s&#125;</span>: +<span class="subst">&#123;slope:<span class="number">.1</span>f&#125;</span> us/step, intercept=<span class="subst">&#123;fixed:<span class="number">.1</span>f&#125;</span> us&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<p>对六个 <code>T</code> 的 wall time 做线性拟合：</p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th align="right">每增加一步的 wall time</th>
+<th align="right">需要常驻的 Graph</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Eager</td>
+<td align="right">$27.6\ \mu\text{s}$</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>Step Graph</td>
+<td align="right">$8.7\ \mu\text{s}$</td>
+<td align="right">1</td>
+</tr>
+<tr>
+<td>Full Graph</td>
+<td align="right">$5.7\ \mu\text{s}$</td>
+<td align="right">6（各个 <code>T</code> 一张）</td>
+</tr>
+</tbody></table>
+<p>斜率反映的是每多跑一步带来的端到端耗时增量（含发射和间隙，非纯 GEMM 计算时间）。Step Graph 已经把每步耗时从 <code>27.6 µs</code> 压到 <code>8.7 µs</code>，吃掉了绝大部分收益；Full Graph 进一步省出的 <code>3.0 µs/step</code>，来自把 <code>T</code> 次 graph launch 合并成一次。</p>
+<h2 id="Capture-成本与回本阈值"><a href="#Capture-成本与回本阈值" class="headerlink" title="Capture 成本与回本阈值"></a>Capture 成本与回本阈值</h2><p>为了这 <code>3.0 µs/step</code>，值不值得为每种 <code>T</code> 单独录 Full Graph？设某个 <code>T</code> 下 Full Graph 单次比 Step Graph 省下 $\Delta t(T)$，首次 capture 耗时 $C_{\mathrm{capture}}(T)$，命中 $N$ 次后的净收益为：</p>
+<p>$$<br>G(N, T) &#x3D; N,\Delta t(T) - C_{\mathrm{capture}}(T)<br>$$</p>
+<p>收回 capture 成本至少需要：</p>
+<p>$$<br>N_{\mathrm{break\text{-}even}}(T) &#x3D; \frac{C_{\mathrm{capture}}(T)}{\Delta t(T)}, \qquad \Delta t(T) &gt; 0<br>$$</p>
+<p>这里还没计入 capture 前的 warmup、静态 buffer 分配耗时，以及常驻显存和并发 buffer slot 的占用，因此只是一个偏乐观的下界。</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">pivot = results.pivot(index=<span class="string">&quot;T&quot;</span>, columns=<span class="string">&quot;mode&quot;</span>, values=<span class="string">&quot;wall_us&quot;</span>)</span><br><span class="line">saved_us = pivot[<span class="string">&quot;step graph&quot;</span>] - pivot[<span class="string">&quot;full graph&quot;</span>]</span><br><span class="line">cap_ms = pd.Series(capture_ms)</span><br><span class="line">payback = (cap_ms * <span class="number">1000</span> / saved_us).where(saved_us &gt; <span class="number">0</span>, np.inf)</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th align="right">$T$</th>
+<th align="right">Full Graph 捕获 (ms)</th>
+<th align="right">单次比 Step Graph 省 ($\mu\text{s}$)</th>
+<th align="right">回本请求数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">1</td>
+<td align="right">0.9</td>
+<td align="right">—</td>
+<td align="right">—</td>
+</tr>
+<tr>
+<td align="right">2</td>
+<td align="right">1.9</td>
+<td align="right">6.4</td>
+<td align="right">290</td>
+</tr>
+<tr>
+<td align="right">4</td>
+<td align="right">1.7</td>
+<td align="right">8.4</td>
+<td align="right">196</td>
+</tr>
+<tr>
+<td align="right">8</td>
+<td align="right">1.6</td>
+<td align="right">27.9</td>
+<td align="right">59</td>
+</tr>
+<tr>
+<td align="right">16</td>
+<td align="right">1.8</td>
+<td align="right">55.1</td>
+<td align="right">33</td>
+</tr>
+<tr>
+<td align="right">32</td>
+<td align="right">1.9</td>
+<td align="right">93.6</td>
+<td align="right">21</td>
+</tr>
+</tbody></table>
+<p>回本请求数按原始未舍入值计算（<code>T=1</code> 时两者同为单步图，差值落入计时抖动量级，记为 <code>—</code>）。<code>T=32</code> 时，Full Graph 单次省 <code>93.6 µs</code>，捕获花 <code>1.9 ms</code>，跑满二十几次请求就能回本；到了 <code>T=2</code>，单次只省 <code>6.4 µs</code>，需要近三百次命中。真实大模型的图节点远多于这个两层 MLP，capture 耗时通常在数十到数百毫秒，具体回本线需要在目标模型上重新测算。</p>
+<p>此外，上面数据是在 <code>B=1</code> 的 launch-bound 区间测出来的。一旦 batch size 涨进 compute-bound 区间，Step Graph 每步一次 <code>replay()</code> 的 host 延迟会被 GPU 计算盖住，$\Delta t(T)$ 趋近于 0，为不同 <code>T</code> 分别养 Full Graph 就失去了意义。</p>
+<h2 id="动态-Batch-与-Shape-Bucketing"><a href="#动态-Batch-与-Shape-Bucketing" class="headerlink" title="动态 Batch 与 Shape Bucketing"></a>动态 Batch 与 Shape Bucketing</h2><p><code>T</code> 可以挪到图外循环，<code>B</code> 却直接写死在矩阵维度和 kernel 参数里：把 <code>B=9</code> 的输入送进 <code>B=16</code> 的图，GPU 照样按 16 行算完。为避免每个 <code>B</code> 都精确录图导致缓存膨胀，常见折中是 <strong>shape bucketing</strong>——预先定好少量档位，请求落到第一个不小于它的 bucket，有效行拷进去，多余行作为 padding。</p>
+<p>随机生成 400 个请求（<code>B</code> 在 1–16 均匀抽样，<code>T</code> 从 <code>{4, 8, 16}</code> 抽样）。当前 MLP 的主要计算量与 $B \times T$ 成正比，padding 带来的理论额外工作量比例为：</p>
+<p>$$<br>W_{\mathrm{padding}} &#x3D; \frac{\sum_i B_{\mathrm{bucket}, i} T_i}{\sum_i B_i T_i} - 1<br>$$</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">rng = np.random.default_rng(<span class="number">0</span>)</span><br><span class="line">requests = [(<span class="built_in">int</span>(rng.integers(<span class="number">1</span>, <span class="number">17</span>)), <span class="built_in">int</span>(rng.choice([<span class="number">4</span>, <span class="number">8</span>, <span class="number">16</span>]))) <span class="keyword">for</span> _ <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">400</span>)]</span><br><span class="line">schemes = &#123;</span><br><span class="line">    <span class="string">&quot;exact&quot;</span>:       <span class="built_in">list</span>(<span class="built_in">range</span>(<span class="number">1</span>, <span class="number">17</span>)),</span><br><span class="line">    <span class="string">&quot;every 2&quot;</span>:     <span class="built_in">list</span>(<span class="built_in">range</span>(<span class="number">2</span>, <span class="number">17</span>, <span class="number">2</span>)),</span><br><span class="line">    <span class="string">&quot;powers of 2&quot;</span>: [<span class="number">1</span>, <span class="number">2</span>, <span class="number">4</span>, <span class="number">8</span>, <span class="number">16</span>],</span><br><span class="line">    <span class="string">&quot;every 4&quot;</span>:     [<span class="number">4</span>, <span class="number">8</span>, <span class="number">12</span>, <span class="number">16</span>],</span><br><span class="line">    <span class="string">&quot;only 16&quot;</span>:     [<span class="number">16</span>],</span><br><span class="line">&#125;</span><br><span class="line">bucket_for = <span class="keyword">lambda</span> B, buckets: <span class="built_in">next</span>(cap <span class="keyword">for</span> cap <span class="keyword">in</span> buckets <span class="keyword">if</span> cap &gt;= B)</span><br><span class="line">useful = <span class="built_in">sum</span>(B * T <span class="keyword">for</span> B, T <span class="keyword">in</span> requests)</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> name, buckets <span class="keyword">in</span> schemes.items():</span><br><span class="line">    keys_step = &#123;bucket_for(B, buckets) <span class="keyword">for</span> B, _ <span class="keyword">in</span> requests&#125;</span><br><span class="line">    keys_full = &#123;(bucket_for(B, buckets), T) <span class="keyword">for</span> B, T <span class="keyword">in</span> requests&#125;</span><br><span class="line">    work = <span class="built_in">sum</span>(bucket_for(B, buckets) * T <span class="keyword">for</span> B, T <span class="keyword">in</span> requests)</span><br><span class="line">    <span class="built_in">print</span>(<span class="string">f&quot;<span class="subst">&#123;name:12s&#125;</span> step=<span class="subst">&#123;<span class="built_in">len</span>(keys_step):2d&#125;</span> full=<span class="subst">&#123;<span class="built_in">len</span>(keys_full):2d&#125;</span> &quot;</span></span><br><span class="line">          <span class="string">f&quot;padding_work=<span class="subst">&#123;work / useful - <span class="number">1</span>:<span class="number">.1</span>%&#125;</span>&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>Bucketing 策略</th>
+<th align="right">Step Graph 数</th>
+<th align="right">Full Graph 数</th>
+<th align="right">理论额外计算量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>每个 <code>B</code> 精确一张</td>
+<td align="right">16</td>
+<td align="right">48</td>
+<td align="right">0.0%</td>
+</tr>
+<tr>
+<td>每 2 一档</td>
+<td align="right">8</td>
+<td align="right">24</td>
+<td align="right">6.7%</td>
+</tr>
+<tr>
+<td>2 的幂</td>
+<td align="right">5</td>
+<td align="right">15</td>
+<td align="right">29.2%</td>
+</tr>
+<tr>
+<td>每 4 一档</td>
+<td align="right">4</td>
+<td align="right">12</td>
+<td align="right">19.4%</td>
+</tr>
+<tr>
+<td>只保留 <code>B=16</code></td>
+<td align="right">1</td>
+<td align="right">3</td>
+<td align="right">89.2%</td>
+</tr>
+</tbody></table>
+<p>至少在均匀分布下，“每 4 一档”比“2 的幂”图更少、理论浪费也更低（19.4% vs 29.2%），可见 2 的幂未必是默认最优。只保留 <code>B=16</code> 虽然只需要养一张 Step Graph，理论计算量却多出了近九成。</p>
+<p>不过，多算出来的 padding 行真的会等比例变成真实延迟吗？</p>
+<h2 id="Padding-的实际延迟代价"><a href="#Padding-的实际延迟代价" class="headerlink" title="Padding 的实际延迟代价"></a>Padding 的实际延迟代价</h2><p>下面固定 <code>T=8</code>，从 <code>B=3</code> 一路扫到 <code>B=2100</code>，对比按真实 <code>B</code> 捕获的精确图与按 <code>next_pow2(B)</code> 捕获的 padding 图。padding 路径只在初始化时把无效行清零，每次请求只拷贝有效行：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line">next_pow2 = <span class="keyword">lambda</span> B: <span class="number">1</span> &lt;&lt; (B - <span class="number">1</span>).bit_length()</span><br><span class="line">T = <span class="number">8</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> B <span class="keyword">in</span> [<span class="number">3</span>, <span class="number">5</span>, <span class="number">9</span>, <span class="number">17</span>, <span class="number">33</span>, <span class="number">65</span>, <span class="number">130</span>, <span class="number">300</span>, <span class="number">600</span>, <span class="number">1100</span>, <span class="number">2100</span>]:</span><br><span class="line">    bucket = next_pow2(B)</span><br><span class="line">    src = torch.randn(B, D, device=<span class="string">&quot;cuda&quot;</span>)</span><br><span class="line">    exact = capture(B, T)</span><br><span class="line">    padded_graph, padded_state, _ = capture(bucket, T)</span><br><span class="line">    padded_state[B:].zero_()</span><br><span class="line">    valid = padded_state[:B]</span><br><span class="line"></span><br><span class="line">    run_exact, exact_out = make_replay(exact)</span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">run_padded</span>(<span class="params">src, graph=padded_graph, view=valid</span>):</span><br><span class="line">        view.copy_(src)</span><br><span class="line">        graph.replay()</span><br><span class="line"></span><br><span class="line">    run_exact(src); run_padded(src); torch.cuda.synchronize()</span><br><span class="line">    <span class="keyword">assert</span> torch.allclose(exact_out, padded_state[:B], rtol=<span class="number">1e-4</span>, atol=<span class="number">1e-4</span>)</span><br><span class="line"></span><br><span class="line">    exact_us, padded_us = bench(run_exact, src)[<span class="number">2</span>], bench(run_padded, src)[<span class="number">2</span>]</span><br><span class="line">    <span class="built_in">print</span>(<span class="string">f&quot;<span class="subst">&#123;B:4d&#125;</span> -&gt; <span class="subst">&#123;bucket:4d&#125;</span> | work=<span class="subst">&#123;bucket / B:<span class="number">.2</span>f&#125;</span>x | &quot;</span></span><br><span class="line">          <span class="string">f&quot;exact=<span class="subst">&#123;exact_us:<span class="number">6.2</span>f&#125;</span> us | padded=<span class="subst">&#123;padded_us:<span class="number">6.2</span>f&#125;</span> us | ratio=<span class="subst">&#123;padded_us / exact_us:<span class="number">.2</span>f&#125;</span>x&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>$B \to \text{Bucket}$</th>
+<th align="right">理论工作量比</th>
+<th align="right">Exact <code>wall</code> ($\mu\text{s}$)</th>
+<th align="right">Padded <code>wall</code> ($\mu\text{s}$)</th>
+<th align="right">实际耗时比</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>3 $\to$ 4</td>
+<td align="right">1.33×</td>
+<td align="right">91.73</td>
+<td align="right">93.66</td>
+<td align="right">1.02×</td>
+</tr>
+<tr>
+<td>9 $\to$ 16</td>
+<td align="right">1.78×</td>
+<td align="right">94.70</td>
+<td align="right">92.71</td>
+<td align="right">0.98×</td>
+</tr>
+<tr>
+<td>33 $\to$ 64</td>
+<td align="right">1.94×</td>
+<td align="right">106.89</td>
+<td align="right">103.97</td>
+<td align="right">0.97×</td>
+</tr>
+<tr>
+<td>65 $\to$ 128</td>
+<td align="right">1.97×</td>
+<td align="right">106.93</td>
+<td align="right">108.90</td>
+<td align="right">1.02×</td>
+</tr>
+<tr>
+<td>130 $\to$ 256</td>
+<td align="right">1.97×</td>
+<td align="right">162.40</td>
+<td align="right">169.86</td>
+<td align="right">1.05×</td>
+</tr>
+<tr>
+<td>300 $\to$ 512</td>
+<td align="right">1.71×</td>
+<td align="right">176.18</td>
+<td align="right">246.05</td>
+<td align="right"><strong>1.40×</strong></td>
+</tr>
+<tr>
+<td>600 $\to$ 1024</td>
+<td align="right">1.71×</td>
+<td align="right">254.78</td>
+<td align="right">289.24</td>
+<td align="right">1.14×</td>
+</tr>
+<tr>
+<td>1100 $\to$ 2048</td>
+<td align="right">1.86×</td>
+<td align="right">300.48</td>
+<td align="right">466.43</td>
+<td align="right"><strong>1.55×</strong></td>
+</tr>
+<tr>
+<td>2100 $\to$ 4096</td>
+<td align="right">1.95×</td>
+<td align="right">468.83</td>
+<td align="right">712.45</td>
+<td align="right"><strong>1.52×</strong></td>
+</tr>
+</tbody></table>
+<p>把中间档位补齐后，区间边界变得很清楚：</p>
+<ul>
+<li><strong>小到中等 batch（$B \le 130$，launch-bound &#x2F; 未打满 SM 区间）</strong>：一直到 <code>130 -&gt; 256</code>，理论计算量几乎翻倍（1.97×），实际耗时比却稳定落在 <code>0.97×–1.05×</code> 之间。GPU 算力本就没吃满，多出来的 padding 行几乎被固定发射开销和空闲 SM 吞掉了。这也修正了上一节单看 FLOPs 浪费率的直觉：在 launch-bound 区间，分桶完全可以放粗，优先省图数量和显存。</li>
+<li><strong>大 batch（$B \ge 300$，compute-bound 区间）</strong>：从 <code>300 -&gt; 512</code> 开始，理论浪费明显兑现到延迟上，耗时比跳到 <code>1.40×</code>；到 <code>1100 -&gt; 2048</code> 和 <code>2100 -&gt; 4096</code>，实打实慢了 <code>1.52×–1.55×</code>。因为存在不随 <code>B</code> 增长的固定开销，实测耗时比始终略低于理论工作量比，<code>bucket / B</code> 可以作为延迟惩罚的上界。顺带一提，<code>600 -&gt; 1024</code> 耗时比回落到 <code>1.14×</code>，说明非对齐的 <code>B=600</code> 在 cuBLAS tile 切分或 wave quantization 上本身吃了亏，实际分桶定档时硬件实测比纯公式靠谱得多。</li>
+</ul>
+<p>还要注意两个数值边界：上述零改动 padding 成立的前提是这个 MLP 各行完全独立；如果模型含跨 batch 归约，或者沿 sequence length 补齐，就必须加 mask 或改写 kernel 先保正确性。另外，上面代码只在初始化时清零无效行，后续每次 replay 它们都会继续参与迭代；对各行独立的算子这不影响有效行，但如果迭代本身发散，无效行里可能攒出 <code>inf</code> 或 <code>NaN</code>。</p>
+<h2 id="Graph-Cache-策略"><a href="#Graph-Cache-策略" class="headerlink" title="Graph Cache 策略"></a>Graph Cache 策略</h2><p>结合上面的实测结论，一套基础的推理图缓存策略可以按四条规则搭起来：</p>
+<ol>
+<li><strong>分离动态维度</strong>：<code>T</code> 留在图外，用 Step Graph 覆盖任意步数；<code>B</code> 走精确形状或 shape bucketing。</li>
+<li><strong>Step Graph 兜底</strong>：每个 bucket 先常驻一张 Step Graph，用很低的 capture 和显存成本拿走主要收益，避免提前为所有 <code>(B, T)</code> 组合买单。</li>
+<li><strong>只对小 bucket 热点提拔 Full Graph</strong>：统计线上 <code>(B, T)</code> 分布，仅在小 bucket（launch-bound）且高频的组合上，按 <code>预计累计收益 &gt; capture 成本</code> 提拔 Full Graph；已经进入 compute-bound 的大 bucket 直接复用 Step Graph 即可。</li>
+<li><strong>分区分桶</strong>：launch-bound 区间放粗档位省图和显存，compute-bound 区间结合理论浪费和目标卡实测收紧档位，分界点必须在目标硬件上实测确定。</li>
+</ol>
+<p>最简化的 cache key 写法如下：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># cache key 只包含决定执行计划兼容性的结构参数，不含张量数值</span></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">plan_key</span>(<span class="params">bucket, T, use_full</span>):</span><br><span class="line">    <span class="keyword">return</span> (bucket, T, <span class="string">&quot;full&quot;</span>) <span class="keyword">if</span> use_full <span class="keyword">else</span> (bucket, <span class="string">&quot;step&quot;</span>)</span><br><span class="line"></span><br><span class="line"><span class="keyword">assert</span> plan_key(<span class="number">16</span>, <span class="number">4</span>, <span class="literal">False</span>) == plan_key(<span class="number">16</span>, <span class="number">32</span>, <span class="literal">False</span>)</span><br><span class="line"><span class="keyword">assert</span> plan_key(<span class="number">16</span>, <span class="number">4</span>, <span class="literal">True</span>) != plan_key(<span class="number">16</span>, <span class="number">32</span>, <span class="literal">True</span>)</span><br></pre></td></tr></table></figure>
+
+<p>真实推理框架里，cache key 还会带上 dtype、layout、kernel variant 等兼容性维度，并由运行时自行管理淘汰策略和并发 buffer slot——手工 <code>CUDAGraph</code> 不会像 <code>torch.compile</code> 那样感知形状变化并自动重编。</p>
+<p>除了在“Python 循环控制 <code>T</code>（Step Graph）”和“capture 时写死 <code>T</code>（Full Graph）”之间二选一，CUDA Graph 自身还支持 <code>IF</code>、<code>WHILE</code>、<code>SWITCH</code> 条件节点，PyTorch 也已提供 <code>torch.cond</code> 和 <code>torch.while_loop</code> 对接这类设备端控制流，让循环次数在 replay 时动态决定，这是动态 <code>T</code> 的第三条路线。</p>
+<p>单条动态请求的图复用与分桶基本就到这里。真实的在线服务面对的是并发到达的请求流，接下来要处理的是排队等待、dynamic batching 与固定图分桶之间的延迟吞吐权衡。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://dt1dr.github.io/zh-CN_blogs">dt1dr</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://dt1dr.github.io/zh-CN_blogs/2026/11/26/infer-bucketing/">https://dt1dr.github.io/zh-CN_blogs/2026/11/26/infer-bucketing/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://dt1dr.github.io/zh-CN_blogs" target="_blank">Dfexsite</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/zh-CN_blogs/tags/PyTorch/">PyTorch</a><a class="post-meta__tags" href="/zh-CN_blogs/tags/CUDA/">CUDA</a><a class="post-meta__tags" href="/zh-CN_blogs/tags/Inference/">Inference</a></div><div class="post-share"><div class="social-share" data-image="/zh-CN_blogs/img/MLsysCover2.webp" data-sites="facebook,twitter,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照"><img class="cover" src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="onerror=null;src='/zh-CN_blogs/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">GPU 算子：CUDA C、Triton 与 TileLang 对照</div></div><div class="info-2"><div class="info-item-1">在 RTX 5080 上跑 4096 阶方阵乘法，朴素版 CUDA C 只跑到 cuBLAS 的 4%，Triton 和 TileLang 都跑到了九成以上。</div></div></div></a><a class="pagination-related" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理"><img class="cover" src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="onerror=null;src='/zh-CN_blogs/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">推理运行时：图执行下的提交开销、隐式同步与显存管理</div></div><div class="info-2"><div class="info-item-1">同一段推理代码，B=1 时 CUDA Graph 加速了 3.92 倍，B=4096 时只剩下 1.07 倍。记录一下实验过程和踩到的坑。</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理"><img class="cover" src="/zh-CN_blogs/img/MLsysCover2.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-22</div><div class="info-item-2">推理运行时：图执行下的提交开销、隐式同步与显存管理</div></div><div class="info-2"><div class="info-item-1">同一段推理代码，B=1 时 CUDA Graph 加速了 3.92 倍，B=4096 时只剩下 1.07 倍。记录一下实验过程和踩到的坑。</div></div></div></a><a class="pagination-related" href="/zh-CN_blogs/2026/10/14/package2026-2/" title="开发环境和包管理：锁文件之外的现实——CUDA、HPC 与 Agent"><img class="cover" src="/zh-CN_blogs/img/DevOpsCover.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-14</div><div class="info-item-2">开发环境和包管理：锁文件之外的现实——CUDA、HPC 与 Agent</div></div><div class="info-2"><div class="info-item-1">交了 uv.lock，依赖也装好了，换到集群上还是跑不起来。附 CUDA 报错对照表和 Slurm 脚本。</div></div></div></a><a class="pagination-related" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照"><img class="cover" src="/zh-CN_blogs/img/MLsysCover2.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-04</div><div class="info-item-2">GPU 算子：CUDA C、Triton 与 TileLang 对照</div></div><div class="info-2"><div class="info-item-1">在 RTX 5080 上跑 4096 阶方阵乘法，朴素版 CUDA C 只跑到 cuBLAS 的 4%，Triton 和 TileLang 都跑到了九成以上。</div></div></div></a><a class="pagination-related" href="/zh-CN_blogs/2025/07/17/DDP-0/" title="分布式训练：快速上手使用 PyTorch DDP"><img class="cover" src="/zh-CN_blogs/img/MLsysCover1.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2025-07-17</div><div class="info-item-2">分布式训练：快速上手使用 PyTorch DDP</div></div><div class="info-2"><div class="info-item-1">从小养成多卡训练的好习惯。拿一个 nn.Linear(5, 3) 试试 PyTorch DDP。</div></div></div></a><a class="pagination-related" href="/zh-CN_blogs/2025/07/17/DDP-1/" title="分布式训练：原理、实现与优化"><img class="cover" src="/zh-CN_blogs/img/MLsysCover1.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2025-07-17</div><div class="info-item-2">分布式训练：原理、实现与优化</div></div><div class="info-2"><div class="info-item-1">看了点书和文章，让 LLM 帮忙写了份总结，自己又改了改。里面有 DDP 分桶和梯度同步的伪代码。</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/zh-CN_blogs/img/avatar.jpg" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dt1dr</div><div class="author-info-description">计算机科学专业<br>ML Infra 爱好者，数学门外汉</div><div class="site-data"><a href="/zh-CN_blogs/archives/"><div class="headline">文章</div><div class="length-num">22</div></a><a href="/zh-CN_blogs/tags/"><div class="headline">标签</div><div class="length-num">23</div></a><a href="/zh-CN_blogs/categories/"><div class="headline">分类</div><div class="length-num">10</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/dt1dr"><i class="fab fa-github"></i><span>GitHub</span></a></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%89%8D%E8%A8%80"><span class="toc-number">1.</span> <span class="toc-text">前言</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E9%AA%8C%E8%AE%BE%E5%AE%9A"><span class="toc-number">2.</span> <span class="toc-text">实验设定</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E6%80%81%E6%AD%A5%E6%95%B0%EF%BC%9AStep-Graph-%E4%B8%8E-Full-Graph"><span class="toc-number">3.</span> <span class="toc-text">动态步数：Step Graph 与 Full Graph</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Capture-%E6%88%90%E6%9C%AC%E4%B8%8E%E5%9B%9E%E6%9C%AC%E9%98%88%E5%80%BC"><span class="toc-number">4.</span> <span class="toc-text">Capture 成本与回本阈值</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E6%80%81-Batch-%E4%B8%8E-Shape-Bucketing"><span class="toc-number">5.</span> <span class="toc-text">动态 Batch 与 Shape Bucketing</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Padding-%E7%9A%84%E5%AE%9E%E9%99%85%E5%BB%B6%E8%BF%9F%E4%BB%A3%E4%BB%B7"><span class="toc-number">6.</span> <span class="toc-text">Padding 的实际延迟代价</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Graph-Cache-%E7%AD%96%E7%95%A5"><span class="toc-number">7.</span> <span class="toc-text">Graph Cache 策略</span></a></li></ol></div></div><div class="card-widget card-post-series"><div class="item-headline"><i class="fa-solid fa-layer-group"></i><span>系列文章</span></div><div class="aside-list"><div class="aside-list-item"><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照">GPU 算子：CUDA C、Triton 与 TileLang 对照</a><time datetime="2026-12-04T16:45:00.000Z" title="发表于 2026-12-04 10:45:00">2026-12-04</time></div></div><div class="aside-list-item"><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/26/infer-bucketing/" title="推理运行时：动态步数、图缓存与形状分桶">推理运行时：动态步数、图缓存与形状分桶</a><time datetime="2026-11-26T20:10:00.000Z" title="发表于 2026-11-26 14:10:00">2026-11-26</time></div></div><div class="aside-list-item"><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理">推理运行时：图执行下的提交开销、隐式同步与显存管理</a><time datetime="2026-11-22T17:30:00.000Z" title="发表于 2026-11-22 11:30:00">2026-11-22</time></div></div></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/12/14/num-awq/" title="数值计算：AWQ 与对角缩放"><img src="/zh-CN_blogs/img/NumCover.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="数值计算：AWQ 与对角缩放"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/14/num-awq/" title="数值计算：AWQ 与对角缩放">数值计算：AWQ 与对角缩放</a><time datetime="2026-12-14T20:00:00.000Z" title="发表于 2026-12-14 14:00:00">2026-12-14</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化"><img src="/zh-CN_blogs/img/NumCover.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="数值计算：量化误差度量与分组量化"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化">数值计算：量化误差度量与分组量化</a><time datetime="2026-12-12T17:15:00.000Z" title="发表于 2026-12-12 11:15:00">2026-12-12</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照"><img src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="GPU 算子：CUDA C、Triton 与 TileLang 对照"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照">GPU 算子：CUDA C、Triton 与 TileLang 对照</a><time datetime="2026-12-04T16:45:00.000Z" title="发表于 2026-12-04 10:45:00">2026-12-04</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/11/26/infer-bucketing/" title="推理运行时：动态步数、图缓存与形状分桶"><img src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="推理运行时：动态步数、图缓存与形状分桶"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/26/infer-bucketing/" title="推理运行时：动态步数、图缓存与形状分桶">推理运行时：动态步数、图缓存与形状分桶</a><time datetime="2026-11-26T20:10:00.000Z" title="发表于 2026-11-26 14:10:00">2026-11-26</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理"><img src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="推理运行时：图执行下的提交开销、隐式同步与显存管理"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理">推理运行时：图执行下的提交开销、隐式同步与显存管理</a><time datetime="2026-11-22T17:30:00.000Z" title="发表于 2026-11-22 11:30:00">2026-11-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2020 - 2026 By dt1dr</span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/zh-CN_blogs/js/utils.js"></script><script src="/zh-CN_blogs/js/main.js"></script><div class="js-pjax"><script>(() => {
+  const changeScriptToMath = article => {
+    article.querySelectorAll('script[type^="math/tex"]').forEach(el => {
+      const display = /mode=display/.test(el.type)
+      const node = document.createElement(display ? 'div' : 'span')
+      node.textContent = display
+        ? `$$${el.textContent}$$`
+        : `$${el.textContent}$`
+      el.parentNode.replaceChild(node, el)
+    })
+  }
+
+  const loadMathjax = () => {
+    const article = document.getElementById('article-container')
+    if (!article || article.querySelector('.hbe-container')) return
+    changeScriptToMath(article)
+
+    if (!window.MathJax) {
+      window.MathJax = {
+        loader: {
+          load: [
+            // Four font extension packages (optional)
+            //- '[tex]/bbm',
+            //- '[tex]/bboldx',
+            //- '[tex]/dsfont',
+            '[tex]/mhchem',
+            'ui/lazy'
+          ],
+          paths: {
+            'mathjax-newcm': '[mathjax]/../@mathjax/mathjax-newcm-font',
+
+            //- // Four font extension packages (optional)
+            //- 'mathjax-bbm-extension': '[mathjax]/../@mathjax/mathjax-bbm-font-extension',
+            //- 'mathjax-bboldx-extension': '[mathjax]/../@mathjax/mathjax-bboldx-font-extension',
+            //- 'mathjax-dsfont-extension': '[mathjax]/../@mathjax/mathjax-dsfont-font-extension',
+            'mathjax-mhchem-extension': '[mathjax]/../@mathjax/mathjax-mhchem-font-extension'
+          }
+        },
+        output: {
+          font: 'mathjax-newcm',
+        },
+        tex: {
+          inlineMath: [['$', '$'], ['\\(', '\\)']],
+          tags: 'none',
+          packages: {
+            '[+]': [
+              'mhchem'
+            ]
+          }
+        },
+        chtml: {
+          scale: 1.1
+        },
+        options: {
+          lazyMargin: '200px',
+          enableMenu: true,
+          menuOptions: {
+            settings: {
+              enrich: false  // Turn off Braille and voice narration text automatic generation
+            }
+          },
+        }
+      }
+
+      const script = document.createElement('script')
+      script.src = 'https://cdn.jsdelivr.net/npm/mathjax/tex-mml-chtml.min.js'
+      script.id = 'MathJax-script'
+      script.async = true
+      document.head.appendChild(script)
+    } else {
+      MathJax.typesetClear()
+      MathJax.typesetPromise([ article ])
+    }
+  }
+
+  btf.addGlobalFn('encrypt', loadMathjax, 'mathjax')
+  if (window.pjax) loadMathjax()
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadMathjax)
+  else loadMathjax()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners and stale content before re-rendering
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      const oldError = item.querySelector('.mermaid-error')
+      if (oldError) oldError.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/zh-CN_blogs/js/search/local-search.js"></script></div></div></body></html>

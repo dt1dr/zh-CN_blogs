@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 400" width="1920" height="400">
+<defs><filter id="grain" x="0" y="0" width="100%" height="100%">
+<feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" stitchTiles="stitch"/>
+<feColorMatrix values="0 0 0 0 .1 0 0 0 0 .09 0 0 0 0 .08 0 0 0 .55 0"/>
+</filter></defs>
+<rect width="1920" height="400" fill="#f4f1e6"/>
+<circle cx="1610" cy="250" r="136" fill="none" stroke="#1f1c1a" stroke-width="22"/><circle cx="1610" cy="250" r="62" fill="#7a52b3"/><polygon points="1610,204 1621.4,234.4 1653.7,235.8 1628.4,256 1637,287.2 1610,269.3 1583,287.2 1591.6,256 1566.3,235.8 1598.6,234.4" fill="#e3b23c"/>
+<g transform="translate(930 290) rotate(-12)" font-family="'Helvetica Neue', Arial, 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="-1300" y="0" width="2600" height="56" fill="#e3b23c"/>
+<rect x="-1300" y="70" width="2600" height="3" fill="#1f1c1a"/>
+<rect x="-1300" y="-178" width="2600" height="2" fill="#7a52b3" opacity=".8"/>
+<circle cx="-90" cy="-56.5" r="12.5" fill="#1f1c1a"><title>Butterfly</title></circle>
+<circle cx="-64.5" cy="28" r="17.3" fill="none" stroke="#1f1c1a" stroke-width="3"><title>C++</title></circle>
+<circle cx="-39.1" cy="-29" r="19" fill="#7a52b3"><title>CUDA</title></circle>
+<circle cx="-13.6" cy="28" r="12.5" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Compiler</title></circle>
+<circle cx="11.8" cy="-56.5" r="12.5" fill="#1f1c1a"><title>Conda</title></circle>
+<circle cx="37.3" cy="28" r="15.2" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Distributed Training</title></circle>
+<circle cx="62.7" cy="-22.5" r="12.5" fill="#1f1c1a"><title>Dotfiles</title></circle>
+<circle cx="88.2" cy="28" r="12.5" fill="none" stroke="#1f1c1a" stroke-width="3"><title>FlashAttention</title></circle>
+<circle cx="113.6" cy="-56.5" r="12.5" fill="#1f1c1a"><title>GIN</title></circle>
+<circle cx="139.1" cy="28" r="15.2" fill="none" stroke="#1f1c1a" stroke-width="3"><title>GNN</title></circle>
+<circle cx="164.5" cy="-22.5" r="12.5" fill="#1f1c1a"><title>HPC</title></circle>
+<circle cx="190" cy="28" r="12.5" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Hexo</title></circle>
+<circle cx="215.5" cy="-59.2" r="15.2" fill="#1f1c1a"><title>Inference</title></circle>
+<circle cx="240.9" cy="28" r="19" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Linear Algebra</title></circle>
+<circle cx="266.4" cy="-22.5" r="12.5" fill="#1f1c1a"><title>Make</title></circle>
+<circle cx="291.8" cy="28" r="17.3" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Mixed Precision</title></circle>
+<circle cx="317.3" cy="-56.5" r="12.5" fill="#1f1c1a"><title>Muon</title></circle>
+<circle cx="342.7" cy="28" r="17.3" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Package Management</title></circle>
+<circle cx="368.2" cy="-29" r="19" fill="#7a52b3"><title>PyTorch</title></circle>
+<circle cx="393.6" cy="28" r="15.2" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Quantization</title></circle>
+<circle cx="419.1" cy="-56.5" r="12.5" fill="#1f1c1a"><title>TileLang</title></circle>
+<circle cx="444.5" cy="28" r="12.5" fill="none" stroke="#1f1c1a" stroke-width="3"><title>Triton</title></circle>
+<circle cx="470" cy="-22.5" r="12.5" fill="#1f1c1a"><title>WebAssembly</title></circle>
+</g>
+<rect width="1920" height="400" filter="url(#grain)" opacity=".35"/>
+</svg>

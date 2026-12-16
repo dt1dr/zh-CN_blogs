@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 400" width="1920" height="400">
+<defs><filter id="grain" x="0" y="0" width="100%" height="100%">
+<feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" stitchTiles="stitch"/>
+<feColorMatrix values="0 0 0 0 .1 0 0 0 0 .09 0 0 0 0 .08 0 0 0 .55 0"/>
+</filter></defs>
+<rect width="1920" height="400" fill="#f3ead0"/>
+<circle cx="1590" cy="372" r="190" fill="#7468c8"/><circle cx="1590" cy="372" r="110" fill="none" stroke="#f3ead0" stroke-width="3"/><path d="M1498 366 Q1590 418 1682 366" fill="none" stroke="#26232b" stroke-width="10" stroke-linecap="round"/>
+<g transform="translate(930 290) rotate(-12)" font-family="'Helvetica Neue', Arial, 'PingFang SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="-1300" y="0" width="2600" height="56" fill="#43906c"/>
+<rect x="-1300" y="70" width="2600" height="3" fill="#26232b"/>
+<rect x="-1300" y="-178" width="2600" height="2" fill="#7468c8" opacity=".8"/>
+<rect x="-160" y="-4" width="720" height="4" fill="#26232b"/>
+<rect x="-42" y="-18" width="4" height="18" fill="#26232b"/><circle cx="-40" cy="-42" r="18" fill="#26232b"/><text x="-40" y="-35.9" font-size="17.1" font-weight="800" fill="#f3ead0" text-anchor="middle">1</text><text x="-40" y="40" font-size="28" font-weight="800" fill="#f6f0da" text-anchor="middle" letter-spacing="2">2022</text>
+<rect x="118" y="-18" width="4" height="18" fill="#26232b"/><circle cx="120" cy="-52.1" r="28.1" fill="#43906c"/><text x="120" y="-42.5" font-size="26.7" font-weight="800" fill="#f3ead0" text-anchor="middle">6</text><text x="120" y="40" font-size="28" font-weight="800" fill="#f6f0da" text-anchor="middle" letter-spacing="2">2023</text>
+<rect x="278" y="-18" width="4" height="18" fill="#26232b"/><circle cx="280" cy="-47.1" r="23.1" fill="#26232b"/><text x="280" y="-39.2" font-size="21.9" font-weight="800" fill="#f3ead0" text-anchor="middle">3</text><text x="280" y="40" font-size="28" font-weight="800" fill="#f6f0da" text-anchor="middle" letter-spacing="2">2025</text>
+<rect x="438" y="-18" width="4" height="18" fill="#26232b"/><circle cx="440" cy="-59.2" r="35.2" fill="#43906c"/><text x="440" y="-47.2" font-size="33.4" font-weight="800" fill="#f3ead0" text-anchor="middle">12</text><text x="440" y="40" font-size="28" font-weight="800" fill="#f6f0da" text-anchor="middle" letter-spacing="2">2026</text>
+</g>
+<rect width="1920" height="400" filter="url(#grain)" opacity=".35"/>
+</svg>

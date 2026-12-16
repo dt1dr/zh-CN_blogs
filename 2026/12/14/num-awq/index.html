@@ -1,0 +1,899 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>数值计算：AWQ 与对角缩放 | Dfexsite</title><meta name="author" content="dt1dr"><meta name="copyright" content="dt1dr"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="手算了一个只有四个权重的 3-bit 量化例子。缩放倍数从 7 调到 16，被保护的通道误差归零了，整体输出误差反而变大了。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="数值计算：AWQ 与对角缩放">
+<meta property="og:url" content="https://dt1dr.github.io/zh-CN_blogs/2026/12/14/num-awq/index.html">
+<meta property="og:site_name" content="Dfexsite">
+<meta property="og:description" content="手算了一个只有四个权重的 3-bit 量化例子。缩放倍数从 7 调到 16，被保护的通道误差归零了，整体输出误差反而变大了。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://dt1dr.github.io/zh-CN_blogs/img/NumCover.webp">
+<meta property="article:published_time" content="2026-12-14T20:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-16T08:46:47.012Z">
+<meta property="article:author" content="dt1dr">
+<meta property="article:tag" content="Mixed Precision">
+<meta property="article:tag" content="Quantization">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://dt1dr.github.io/zh-CN_blogs/img/NumCover.webp"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "数值计算：AWQ 与对角缩放",
+  "url": "https://dt1dr.github.io/zh-CN_blogs/2026/12/14/num-awq/",
+  "image": "https://dt1dr.github.io/zh-CN_blogs/img/NumCover.webp",
+  "datePublished": "2026-12-14T20:00:00.000Z",
+  "dateModified": "2026-12-16T08:46:47.012Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dt1dr",
+      "url": "https://dt1dr.github.io/zh-CN_blogs"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/zh-CN_blogs/img/favicon.png"><link rel="canonical" href="https://dt1dr.github.io/zh-CN_blogs/2026/12/14/num-awq/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/zh-CN_blogs/css/index.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        try {
+          const data = { value }
+
+          if (ttl != null) {
+            data.expiry = Date.now() + ttl * 86400000
+          }
+
+          localStorage.setItem(key, JSON.stringify(data))
+        } catch (e) {
+          console.error(e)
+        }
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', 'undefined')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', 'undefined')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/zh-CN_blogs/',
+  algolia: undefined,
+  localSearch: {"path":"/zh-CN_blogs/search.json","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":true,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '数值计算：AWQ 与对角缩放',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><!-- hexo injector head_end start --><link rel="stylesheet" href="/zh-CN_blogs/css/custom.css"><!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/zh-CN_blogs/img/avatar.jpg" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/zh-CN_blogs/archives/"><div class="headline">文章</div><div class="length-num">22</div></a><a href="/zh-CN_blogs/tags/"><div class="headline">标签</div><div class="length-num">23</div></a><a href="/zh-CN_blogs/categories/"><div class="headline">分类</div><div class="length-num">10</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-folder"></i><span> 归档</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/zh-CN_blogs/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/about/"><i class="fa-fw fas fa-heart"></i><span> 关于博主</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/zh-CN_blogs/img/NumCover.webp);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/zh-CN_blogs/"><span class="site-name">Dfexsite</span></a><a class="nav-page-title" href="/zh-CN_blogs/"><span class="site-name">数值计算：AWQ 与对角缩放</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><span class="site-page group"><i class="fa-fw fas fa-folder"></i><span> 归档</span><i class="fas fa-chevron-down"></i></span><ul class="menus_item_child"><li><a class="site-page child" href="/zh-CN_blogs/archives/"><i class="fa-fw fas fa-archive"></i><span> 时间轴</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></li><li><a class="site-page child" href="/zh-CN_blogs/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></li></ul></div><div class="menus_item"><a class="site-page" href="/zh-CN_blogs/about/"><i class="fa-fw fas fa-heart"></i><span> 关于博主</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">数值计算：AWQ 与对角缩放</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-14T20:00:00.000Z" title="发表于 2026-12-14 14:00:00">2026-12-14</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-16T08:46:47.012Z" title="更新于 2026-12-16 02:46:47">2026-12-16</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/zh-CN_blogs/categories/%E6%95%B0%E5%AD%A6/">数学</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/zh-CN_blogs/categories/%E6%95%B0%E5%AD%A6/%E6%95%B0%E5%80%BC%E8%AE%A1%E7%AE%97/">数值计算</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><h2 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h2><p>低比特量化里对抗激活离群值有两条常见路线：缩小分块缩放粒度（如 NVFP4），或者在量化前插入正交的 Hadamard 旋转（如 QuaRot）把尖峰能量摊平到所有通道。</p>
+<p>AWQ（Activation-aware Weight Quantization）面对的是 4-bit &#x2F; 3-bit weight-only 量化里的同一个难题：如果我们按激活幅值挑出 1% 的关键通道维持其精度为 FP16，能把输出误差降一个数量级，但混合精度列排布会对 GPU kernel 不甚友好。AWQ 同样在矩阵乘法中间插入一对可逆变换，只取了最简单的形式（指一个对角矩阵），在所有权重保持统一低比特的前提下，把舍入误差从高激活通道“均摊开”。</p>
+<h2 id="对角等价变换与缩放代价"><a href="#对角等价变换与缩放代价" class="headerlink" title="对角等价变换与缩放代价"></a>对角等价变换与缩放代价</h2><p>对线性层 $Y &#x3D; XW^\top$（$X \in \mathbb{R}^{N \times H}, W \in \mathbb{R}^{O \times H}$）和任意可逆矩阵 $T$，恒等式 $XW^\top &#x3D; (XT^{-1})(WT^\top)^\top$ 在实数域上严格成立。量化前插入这对互逆变换后，量化器作用的对象从 $W$ 变成了 $WT^\top$。QuaRot 选正交矩阵 $T$ 打散离群值，AWQ 选正对角矩阵 $T &#x3D; \operatorname{diag}(s)$（$s_j &gt; 0$）：</p>
+<p>$$<br>\begin{aligned}<br>XW^\top &amp;&#x3D; (XT^{-1})(WT)^\top \cr<br>\widehat Y &amp;&#x3D; (XT^{-1})Q(WT)^\top<br>\end{aligned}<br>$$</p>
+<p>权重第 $j$ 列乘以 $s_j$，输入第 $j$ 个通道除以 $s_j$。部署时，输入侧的除以 $s_j$ 可以直接折进前一个 RMSNorm 或上一层线性投影的权重中，推理期没有额外计算开销。</p>
+<p>记等效反量化权重为 $\widehat W_{\text{eff}} &#x3D; Q(W\operatorname{diag}(s))\operatorname{diag}(s)^{-1}$。分组量化下每组 $G$ 个权重共享步长 $\Delta$，缩放后的新步长记为 $\Delta’$，则通道 $j$ 上单个元素的舍入误差满足：</p>
+<p>$$<br>|\widehat w_j - w_j| &#x3D; \frac{|Q(s_j w_j) - s_j w_j|}{s_j} \le \tfrac{\Delta^\prime}{2 s_j}<br>$$</p>
+<p>在各通道舍入误差近似零均值独立的前提下，通道 $j$ 对层输出均方误差 $\mathbb{E}\lVert X(\widehat W_{\text{eff}} - W)^\top \rVert_F^2$ 的贡献近似正比于：</p>
+<p>$$<br>\left\lVert\frac{x_{:,j}}{s_j}\right\rVert^2 \cdot \frac{(\Delta^\prime)^2}{12}<br>$$</p>
+<p>缩放系数的权衡全在这个乘积里：放大 $s_j$ 会把通道 $j$ 的等效激活压低，只要 $s_j w_j$ 尚未超过组内原有极值，$\Delta’ \approx \Delta$，显著通道的误差就会按 $1&#x2F;s_j$ 收缩；一旦 $s_j w_j$ 成了新的组极值，$\Delta’$ 随之上跳，同组其余 $G-1$ 个权重的量化误差都会跟着恶化。</p>
+<h2 id="s-越大越好吗？手算与统计规律"><a href="#s-越大越好吗？手算与统计规律" class="headerlink" title="s 越大越好吗？手算与统计规律"></a>s 越大越好吗？手算与统计规律</h2><p>用一个 4 元素对称 3-bit 量化（整数取 $-3,\dots,3$，$\Delta &#x3D; \max|w|&#x2F;3$）的手算例子看这个拐点。取 $w &#x3D; (1.2, -0.5, 0.17, -0.9)$，$X &#x3D; \operatorname{diag}(1, 1, 10, 1)$，第 3 个通道权重小但激活是其余通道的 10 倍。只放大第 3 维 $s &#x3D; (1, 1, s_3, 1)$：</p>
+<table>
+<thead>
+<tr>
+<th align="right">$s_3$</th>
+<th align="right">$\Delta’$</th>
+<th>各通道输出误差</th>
+<th align="right">输出 MSE</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">1.0</td>
+<td align="right">0.400</td>
+<td>$(0,\ 0.1,\ -1.7,\ 0.1)$</td>
+<td align="right">0.7275</td>
+</tr>
+<tr>
+<td align="right">2.0</td>
+<td align="right">0.400</td>
+<td>$(0,\ 0.1,\ 0.3,\ 0.1)$</td>
+<td align="right">0.0275</td>
+</tr>
+<tr>
+<td align="right">2.5</td>
+<td align="right">0.400</td>
+<td>$(0,\ 0.1,\ -0.1,\ 0.1)$</td>
+<td align="right">0.0075</td>
+</tr>
+<tr>
+<td align="right">3.0</td>
+<td align="right">0.400</td>
+<td>$(0,\ 0.1,\ -0.367,\ 0.1)$</td>
+<td align="right">0.0386</td>
+</tr>
+<tr>
+<td align="right">7.0</td>
+<td align="right">0.400</td>
+<td>$(0,\ 0.1,\ 0.014,\ 0.1)$</td>
+<td align="right">0.0051</td>
+</tr>
+<tr>
+<td align="right">8.0</td>
+<td align="right">0.453</td>
+<td>$(0.16,\ 0.047,\ 0,\ -0.007)$</td>
+<td align="right">0.0070</td>
+</tr>
+<tr>
+<td align="right">16.0</td>
+<td align="right">0.907</td>
+<td>$(-0.293,\ -0.407,\ 0,\ -0.007)$</td>
+<td align="right">0.0629</td>
+</tr>
+</tbody></table>
+<p>表里有三个容易被忽略的细节：</p>
+<ul>
+<li><strong>$1&#x2F;s$ 是上界和平均趋势</strong>：单个权重的实际舍入误差会随落点在格点间跳动，比如 $s_3&#x3D;2.5$ 时恰好贴近格点，到 $s_3&#x3D;3.0$ 反而略差。</li>
+<li><strong>跨过极值门槛后总误差反弹</strong>：当 $0.17 s_3 &gt; 1.2$（即 $s_3 &gt; 7.06$），被放大的元素撑大了整组范围，$\Delta’$ 开始上涨；到 $s_3&#x3D;16$ 时第 3 个通道误差归零，但其余三个通道全面恶化，总 MSE 反而回升。</li>
+<li><strong>同一列跨行共享一个 $s_j$</strong>：真实权重矩阵有 $O$ 个输出行，输入侧只能除一次 $s_j$，意味着第 $j$ 列在所有输出行里必须共用同一个缩放因子。不同行里该列权重幅值不同，撑破组范围的临界点也不同，因此无法对每组精准推到临界值前，只能取全局折中。</li>
+</ul>
+<p>换到合成线性层（$H&#x3D;1024, O&#x3D;512$，高斯权重，1% 输入通道激活放大 30 倍，INT3、$G&#x3D;128$），只放大前 1% 显著通道，统计上呈现同样的先降后升 U 形曲线：</p>
+<table>
+<thead>
+<tr>
+<th align="right">放大倍数 $s$</th>
+<th align="right">$\Delta$ 变大的组比例</th>
+<th align="right">平均 $\Delta’&#x2F;\Delta$</th>
+<th align="right">显著通道权重误差（相对 RTN）</th>
+<th align="right">测试集相对输出误差</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">1.0</td>
+<td align="right">0.0%</td>
+<td align="right">1.000</td>
+<td align="right">1.000</td>
+<td align="right">4.833%</td>
+</tr>
+<tr>
+<td align="right">1.5</td>
+<td align="right">11.0%</td>
+<td align="right">1.013</td>
+<td align="right">0.455</td>
+<td align="right">2.365%</td>
+</tr>
+<tr>
+<td align="right">2.0</td>
+<td align="right">22.2%</td>
+<td align="right">1.046</td>
+<td align="right">0.292</td>
+<td align="right">1.662%</td>
+</tr>
+<tr>
+<td align="right">3.0</td>
+<td align="right">36.9%</td>
+<td align="right">1.150</td>
+<td align="right">0.187</td>
+<td align="right"><strong>1.309%</strong></td>
+</tr>
+<tr>
+<td align="right">4.0</td>
+<td align="right">44.7%</td>
+<td align="right">1.281</td>
+<td align="right">0.160</td>
+<td align="right">1.351%</td>
+</tr>
+<tr>
+<td align="right">8.0</td>
+<td align="right">54.7%</td>
+<td align="right">1.876</td>
+<td align="right">0.125</td>
+<td align="right">2.168%</td>
+</tr>
+</tbody></table>
+<p>显著通道误差一路下降，大致贴着 $(\Delta’&#x2F;\Delta)^2 &#x2F; s^2$ 走（如 $s&#x3D;2$ 时 $(1.046&#x2F;2)^2 \approx 0.27$，实测 0.292）；但步长被撑大的组越来越多，总输出误差在 $s&#x3D;3$ 见底后回升。AWQ 原论文 Table 2 在 OPT-6.7B 上测出的也是同一走势。</p>
+<h2 id="搜索-alpha-与逐组截断"><a href="#搜索-alpha-与逐组截断" class="headerlink" title="搜索 $\alpha$ 与逐组截断"></a>搜索 $\alpha$ 与逐组截断</h2><p>手动挑通道和调 $s$ 没法扩展到整张网络。AWQ 用单参数形式把每个通道的缩放系数与校准集上的平均激活幅值绑定：</p>
+<p>$$<br>\begin{aligned}<br>\bar x_j &amp;&#x3D; \underset{n}{\operatorname{mean}} \lvert X_{nj} \rvert \cr<br>s_j &amp;&#x3D; \bar x_j^{\alpha}, \qquad \alpha \in [0, 1]<br>\end{aligned}<br>$$</p>
+<p>缩放后通道 $j$ 的等效激活幅值约为 $\bar x_j^{1-\alpha}$。$\alpha &#x3D; 0$ 退化为不缩放的 RTN，$\alpha &#x3D; 1$ 把各通道等效激活完全拉平，同时最大程度拉伸权重范围。AWQ 在一小批校准数据上对 $\alpha$ 做 20 点一维网格搜索，直接最小化层输出误差：</p>
+<p>$$<br>\begin{aligned}<br>\widehat Y(\alpha) &amp;&#x3D; (XT^{-1})Q(WT)^\top \cr<br>\alpha^* &amp;&#x3D; \arg\min_{\alpha \in [0, 1]} \lVert \widehat Y(\alpha) - Y \rVert_F<br>\end{aligned}<br>$$</p>
+<p>因为搜索空间只有一个标量参数、且只统计通道平均幅值，整个过程无需反向传播，也较难对校准集过拟合。在合成线性层（INT4、$G&#x3D;128$）上扫描 $\alpha$，可以看到权重 MSE 与输出误差走向完全背离：</p>
+<table>
+<thead>
+<tr>
+<th align="right">$\alpha$</th>
+<th align="right">校准集输出误差</th>
+<th align="right">测试集相对输出误差</th>
+<th align="right">权重 MSE</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">0.0</td>
+<td align="right">0.1747</td>
+<td align="right">1.003%</td>
+<td align="right">$9.88\times 10^{-6}$</td>
+</tr>
+<tr>
+<td align="right">0.2</td>
+<td align="right">0.0550</td>
+<td align="right">0.317%</td>
+<td align="right">$1.16\times 10^{-5}$</td>
+</tr>
+<tr>
+<td align="right">0.3</td>
+<td align="right">0.0418</td>
+<td align="right">0.240%</td>
+<td align="right">$1.47\times 10^{-5}$</td>
+</tr>
+<tr>
+<td align="right">0.4</td>
+<td align="right">0.0419</td>
+<td align="right">0.239%</td>
+<td align="right">$2.13\times 10^{-5}$</td>
+</tr>
+<tr>
+<td align="right">0.7</td>
+<td align="right">0.1110</td>
+<td align="right">0.633%</td>
+<td align="right">$1.09\times 10^{-4}$</td>
+</tr>
+<tr>
+<td align="right">0.9</td>
+<td align="right">0.2703</td>
+<td align="right">1.519%</td>
+<td align="right">$2.58\times 10^{-4}$</td>
+</tr>
+</tbody></table>
+<p>权重 MSE 随 $\alpha$ 单调上升——缩放撑大了组范围，大多数普通权重的量化刻度都变粗了；如果按权重 MSE 选参数，结果必然选出 $\alpha &#x3D; 0$。按输出误差搜索则选出 $\alpha^* &#x3D; 0.35$，测试集输出误差从 1.003% 压到 0.234%，降幅超过 4 倍，代价是牺牲低激活通道的精度来换取高激活通道的保真。</p>
+<p>缩放之后，AWQ 还会叠加一步截断（clipping），通过收窄每组上下界来进一步压小 $\Delta$。这里容易踩的一个坑是全层统一截断比例：缩放之后，含显著通道的组里，最大值大概率就是刚被放大的那个显著权重（在合成层里这一比例达到 54%）。如果统一按 0.9 倍最大值截断，等于把刚保护好的权重直接削平：</p>
+<table>
+<thead>
+<tr>
+<th>方案（INT4, $G&#x3D;128$）</th>
+<th align="right">测试集相对输出误差</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>RTN</td>
+<td align="right">1.003%</td>
+</tr>
+<tr>
+<td>AWQ 缩放（$\alpha^* &#x3D; 0.35$）</td>
+<td align="right">0.234%</td>
+</tr>
+<tr>
+<td>缩放 + 全局截断 0.9</td>
+<td align="right">1.023%</td>
+</tr>
+<tr>
+<td>缩放 + 逐组截断</td>
+<td align="right"><strong>0.197%</strong></td>
+</tr>
+</tbody></table>
+<p>全局截断 0.9 直接把缩放带来的收益全部抵消了。官方实现（<code>auto_clip.py</code>）对每个 <code>(输出行, 组)</code> 单独网格搜索截断阈值，目标同样是该组对输出的均方误差贡献：含显著通道的组倾向保留原范围，其余组则可以安全收窄。实际上，在这个合成层上不做缩放、只做按输出误差指导的逐组截断也能降到 0.231%（逐组在 20 个不同步长里择优，同样在对齐显著权重的格点），两者叠加效果最好。</p>
+<h2 id="组大小与适用边界"><a href="#组大小与适用边界" class="headerlink" title="组大小与适用边界"></a>组大小与适用边界</h2><p>把不同分组大小 $G$ 下的 RTN 和 AWQ 摆在一起（INT4）：</p>
+<table>
+<thead>
+<tr>
+<th align="right">$G$</th>
+<th align="right">平均 bit &#x2F; 权重</th>
+<th align="right">RTN</th>
+<th align="right">AWQ 缩放</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">32</td>
+<td align="right">4.625</td>
+<td align="right">0.647%</td>
+<td align="right">0.143%</td>
+</tr>
+<tr>
+<td align="right">128</td>
+<td align="right">4.156</td>
+<td align="right">1.003%</td>
+<td align="right">0.234%</td>
+</tr>
+<tr>
+<td align="right">1024</td>
+<td align="right">4.020</td>
+<td align="right">1.606%</td>
+<td align="right">0.501%</td>
+</tr>
+</tbody></table>
+<p>$G&#x3D;1024$ 的 AWQ（均摊 4.02 bit）输出误差低于 $G&#x3D;32$ 的 RTN（均摊 4.625 bit），说明按激活重要性重排误差分布，比单纯花元数据比特切小组更划算。</p>
+<p>但 AWQ 的增益高度依赖一个前提：输入通道之间的激活幅值存在明显不均。把合成层里的 30 倍离群通道去掉（仅保留普通对数正态差异），INT4 输出误差只能从 1.021% 降到 0.911%，远不如存在 30 倍离群通道时的 1.003% → 0.234%。LLM 激活里普遍存在的系统性通道离群值，在激活量化里是棘手的障碍，在 weight-only 量化里反倒提供了可利用的结构信号。</p>
+<p>现在回头把 QuaRot 与 AWQ 放到同一个线性代数框架 $XW^\top &#x3D; (XT^{-1})(WT^\top)^\top$ 下看：正交的 Hadamard 矩阵把离群值能量均匀摊平到所有维度，对角矩阵 $\operatorname{diag}(s)$ 则保留坐标轴结构，把量化误差从高激活通道转移到低激活通道。</p>
+<h2 id="小实验"><a href="#小实验" class="headerlink" title="小实验"></a>小实验</h2><p>4 元素对称 3-bit 手算示例，观察 $s_3$ 越过 $1.2 &#x2F; 0.17 \approx 7.06$ 后 $\Delta’$ 上涨与 MSE 反弹：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> torch</span><br><span class="line"></span><br><span class="line">torch.set_default_dtype(torch.float64)</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">sym_quant</span>(<span class="params">w, bits=<span class="number">3</span></span>):</span><br><span class="line">    qmax = <span class="number">2</span> ** (bits - <span class="number">1</span>) - <span class="number">1</span></span><br><span class="line">    step = w.<span class="built_in">abs</span>().<span class="built_in">max</span>() / qmax</span><br><span class="line">    <span class="keyword">return</span> (w / step).<span class="built_in">round</span>().clamp(-qmax, qmax) * step, step</span><br><span class="line"></span><br><span class="line">w = torch.tensor([<span class="number">1.2</span>, -<span class="number">0.5</span>, <span class="number">0.17</span>, -<span class="number">0.9</span>])</span><br><span class="line">x = torch.tensor([<span class="number">1.0</span>, <span class="number">1.0</span>, <span class="number">10.0</span>, <span class="number">1.0</span>])</span><br><span class="line"><span class="keyword">for</span> s3 <span class="keyword">in</span> (<span class="number">1</span>, <span class="number">2</span>, <span class="number">2.5</span>, <span class="number">3</span>, <span class="number">7</span>, <span class="number">8</span>, <span class="number">16</span>):</span><br><span class="line">    s = torch.tensor([<span class="number">1</span>, <span class="number">1</span>, s3, <span class="number">1.0</span>])</span><br><span class="line">    wq, step = sym_quant(w * s)</span><br><span class="line">    err = (wq / s - w) * x</span><br><span class="line">    <span class="built_in">print</span>(<span class="string">f&quot;s3=<span class="subst">&#123;s3:&lt;<span class="number">4</span>&#125;</span> step=<span class="subst">&#123;step:<span class="number">.3</span>f&#125;</span> mse=<span class="subst">&#123;err.<span class="built_in">pow</span>(<span class="number">2</span>).mean():<span class="number">.4</span>f&#125;</span>&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<p>合成线性层上复现 $\alpha$ 搜索、全局截断 vs 逐组截断，以及有无离群通道的对照（CPU 运行约 2 秒）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> torch</span><br><span class="line"></span><br><span class="line">torch.set_default_dtype(torch.float64)</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">fake_quant</span>(<span class="params">w, bits=<span class="number">4</span>, group=<span class="number">128</span></span>):</span><br><span class="line">    rows, cols = w.shape</span><br><span class="line">    g = w.reshape(rows, cols // group, group)</span><br><span class="line">    lo, hi = g.amin(-<span class="number">1</span>, keepdim=<span class="literal">True</span>), g.amax(-<span class="number">1</span>, keepdim=<span class="literal">True</span>)</span><br><span class="line">    levels = <span class="number">2</span>**bits - <span class="number">1</span></span><br><span class="line">    step = (hi - lo).clamp_min(<span class="number">1e-5</span>) / levels</span><br><span class="line">    zero = (-lo / step).<span class="built_in">round</span>().clamp(<span class="number">0</span>, levels)</span><br><span class="line">    code = (g / step).<span class="built_in">round</span>().add(zero).clamp(<span class="number">0</span>, levels)</span><br><span class="line">    <span class="keyword">return</span> ((code - zero) * step).reshape(rows, cols)</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">act_scales</span>(<span class="params">x, alpha</span>):</span><br><span class="line">    m = x.<span class="built_in">abs</span>().mean(<span class="number">0</span>).<span class="built_in">pow</span>(alpha).clamp_min(<span class="number">1e-4</span>)</span><br><span class="line">    <span class="keyword">return</span> m / (m.<span class="built_in">max</span>() * m.<span class="built_in">min</span>()).sqrt()</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">clip_per_group</span>(<span class="params">w, x, s, bits=<span class="number">4</span>, group=<span class="number">128</span>, n_grid=<span class="number">20</span></span>):</span><br><span class="line">    rows, cols = w.shape</span><br><span class="line">    u = (w * s).reshape(rows, cols // group, group)</span><br><span class="line">    xs = (x / s).reshape(x.shape[<span class="number">0</span>], cols // group, group)</span><br><span class="line">    amax = u.<span class="built_in">abs</span>().amax(-<span class="number">1</span>, keepdim=<span class="literal">True</span>)</span><br><span class="line">    best_err, best_bound = torch.full_like(amax, <span class="built_in">float</span>(<span class="string">&quot;inf&quot;</span>)), amax.clone()</span><br><span class="line">    <span class="keyword">for</span> i <span class="keyword">in</span> <span class="built_in">range</span>(n_grid):</span><br><span class="line">        bound = (<span class="number">1</span> - i / (<span class="number">2</span> * n_grid)) * amax</span><br><span class="line">        c = u.clamp(-bound, bound)</span><br><span class="line">        cq = fake_quant(c.reshape(rows, cols), bits, group).reshape_as(u)</span><br><span class="line">        err = torch.einsum(<span class="string">&quot;ngk,ogk-&gt;nog&quot;</span>, xs, cq - u).<span class="built_in">pow</span>(<span class="number">2</span>).mean(<span class="number">0</span>).unsqueeze(-<span class="number">1</span>)</span><br><span class="line">        better = err &lt; best_err</span><br><span class="line">        best_err, best_bound = torch.where(better, err, best_err), torch.where(better, bound, best_bound)</span><br><span class="line">    <span class="keyword">return</span> fake_quant(u.clamp(-best_bound, best_bound).reshape(rows, cols), bits, group) / s</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">run_exp</span>(<span class="params">outlier_gain=<span class="number">30.0</span></span>):</span><br><span class="line">    g = torch.Generator().manual_seed(<span class="number">0</span>)</span><br><span class="line">    H, O, n = <span class="number">1024</span>, <span class="number">512</span>, <span class="number">256</span></span><br><span class="line">    W = torch.randn(O, H, generator=g) / H**<span class="number">0.5</span></span><br><span class="line">    mag = torch.exp(<span class="number">0.5</span> * torch.randn(H, generator=g))</span><br><span class="line">    mag[torch.randperm(H, generator=g)[: H // <span class="number">100</span>]] *= outlier_gain</span><br><span class="line">    Xc = torch.randn(n, H, generator=g) * mag</span><br><span class="line">    Xt = torch.randn(n, H, generator=g) * mag</span><br><span class="line">    ref = (Xt @ W.T).<span class="built_in">pow</span>(<span class="number">2</span>).mean().item()</span><br><span class="line">    out_mse = <span class="keyword">lambda</span> X, We: (X @ (We - W).T).<span class="built_in">pow</span>(<span class="number">2</span>).mean().item()</span><br><span class="line"></span><br><span class="line">    best = <span class="built_in">min</span>(</span><br><span class="line">        ((out_mse(Xc, fake_quant(W * act_scales(Xc, i / <span class="number">20</span>)) / act_scales(Xc, i / <span class="number">20</span>)), i / <span class="number">20</span>)</span><br><span class="line">         <span class="keyword">for</span> i <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">20</span>)),</span><br><span class="line">    )[<span class="number">1</span>]</span><br><span class="line">    s = act_scales(Xc, best)</span><br><span class="line">    We_scale = fake_quant(W * s) / s</span><br><span class="line">    <span class="built_in">print</span>(<span class="string">f&quot;[gain=<span class="subst">&#123;outlier_gain&#125;</span>] RTN=<span class="subst">&#123;out_mse(Xt, fake_quant(W))/ref*<span class="number">100</span>:<span class="number">.3</span>f&#125;</span>% &quot;</span></span><br><span class="line">          <span class="string">f&quot;| AWQ(a=<span class="subst">&#123;best:<span class="number">.2</span>f&#125;</span>)=<span class="subst">&#123;out_mse(Xt, We_scale)/ref*<span class="number">100</span>:<span class="number">.3</span>f&#125;</span>% &quot;</span></span><br><span class="line">          <span class="string">f&quot;| w_mse: <span class="subst">&#123;(fake_quant(W)-W).<span class="built_in">pow</span>(<span class="number">2</span>).mean():<span class="number">.2</span>e&#125;</span> -&gt; <span class="subst">&#123;(We_scale-W).<span class="built_in">pow</span>(<span class="number">2</span>).mean():<span class="number">.2</span>e&#125;</span>&quot;</span>)</span><br><span class="line">    <span class="keyword">if</span> outlier_gain &gt; <span class="number">1</span>:</span><br><span class="line">        u = (W * s).reshape(O, -<span class="number">1</span>, <span class="number">128</span>)</span><br><span class="line">        glob = u.clamp(-<span class="number">0.9</span> * u.<span class="built_in">abs</span>().amax(-<span class="number">1</span>, keepdim=<span class="literal">True</span>), <span class="number">0.9</span> * u.<span class="built_in">abs</span>().amax(-<span class="number">1</span>, keepdim=<span class="literal">True</span>)).reshape(W.shape)</span><br><span class="line">        <span class="built_in">print</span>(<span class="string">f&quot;  +global_clip0.9=<span class="subst">&#123;out_mse(Xt, fake_quant(glob)/s)/ref*<span class="number">100</span>:<span class="number">.3</span>f&#125;</span>% &quot;</span></span><br><span class="line">              <span class="string">f&quot;| +group_clip=<span class="subst">&#123;out_mse(Xt, clip_per_group(W, Xc, s))/ref*<span class="number">100</span>:<span class="number">.3</span>f&#125;</span>% &quot;</span></span><br><span class="line">              <span class="string">f&quot;| only_group_clip=<span class="subst">&#123;out_mse(Xt, clip_per_group(W, Xc, torch.ones(H)))/ref*<span class="number">100</span>:<span class="number">.3</span>f&#125;</span>%&quot;</span>)</span><br><span class="line"></span><br><span class="line">run_exp(<span class="number">30.0</span>)</span><br><span class="line">run_exp(<span class="number">1.0</span>)</span><br></pre></td></tr></table></figure>
+
+<p>上述合成层采用独立高斯权重和人工放大的 1% 通道，评价指标是单层输出 MSE，适合直观验证机制，真实模型上的精度表现仍需以端到端困惑度和下游任务为准。</p>
+<h2 id="参考与延伸阅读"><a href="#参考与延伸阅读" class="headerlink" title="参考与延伸阅读"></a>参考与延伸阅读</h2><ul>
+<li>Ji Lin 等：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2306.00978">AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration</a>（3.2 节的误差分析、对角缩放与网格搜索）</li>
+<li>官方实现：<a target="_blank" rel="noopener" href="https://github.com/mit-han-lab/llm-awq">mit-han-lab&#x2F;llm-awq</a>（<code>auto_scale.py</code> 与 <code>auto_clip.py</code>）</li>
+<li>Guangxuan Xiao 等：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2211.10438">SmoothQuant</a>（同样使用对角缩放，目标是将激活的量化难度平滑迁移到权重侧）</li>
+<li>Saleh Ashkboos 等：<a target="_blank" rel="noopener" href="https://arxiv.org/abs/2404.00456">QuaRot</a>（使用正交 Hadamard 旋转打散离群值）</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://dt1dr.github.io/zh-CN_blogs">dt1dr</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://dt1dr.github.io/zh-CN_blogs/2026/12/14/num-awq/">https://dt1dr.github.io/zh-CN_blogs/2026/12/14/num-awq/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://dt1dr.github.io/zh-CN_blogs" target="_blank">Dfexsite</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/zh-CN_blogs/tags/Mixed-Precision/">Mixed Precision</a><a class="post-meta__tags" href="/zh-CN_blogs/tags/Quantization/">Quantization</a></div><div class="post-share"><div class="social-share" data-image="/zh-CN_blogs/img/NumCover.webp" data-sites="facebook,twitter,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化"><img class="cover" src="/zh-CN_blogs/img/NumCover.webp" onerror="onerror=null;src='/zh-CN_blogs/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">数值计算：量化误差度量与分组量化</div></div><div class="info-2"><div class="info-item-1">作业里碰到了，赶紧学一下。试着把 1% 的通道留在 FP16，按激活大小挑和按权重大小挑，结果差得还挺远。</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化"><img class="cover" src="/zh-CN_blogs/img/NumCover.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-12</div><div class="info-item-2">数值计算：量化误差度量与分组量化</div></div><div class="info-2"><div class="info-item-1">作业里碰到了，赶紧学一下。试着把 1% 的通道留在 FP16，按激活大小挑和按权重大小挑，结果差得还挺远。</div></div></div></a><a class="pagination-related" href="/zh-CN_blogs/2026/11/17/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0%EF%BC%9A%E6%95%B0%E5%80%BC%E7%B2%BE%E5%BA%A6/" title="数值计算：矩阵计算中的舍入误差与低精度"><img class="cover" src="/zh-CN_blogs/img/NumCover.webp" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-17</div><div class="info-item-2">数值计算：矩阵计算中的舍入误差与低精度</div></div><div class="info-2"><div class="info-item-1">用 FP16 顺序累加 16384 个乘积，算到 2048 就加不动了。这个点积最后的相对误差接近 50%。</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/zh-CN_blogs/img/avatar.jpg" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dt1dr</div><div class="author-info-description">计算机科学专业<br>ML Infra 爱好者，数学门外汉</div><div class="site-data"><a href="/zh-CN_blogs/archives/"><div class="headline">文章</div><div class="length-num">22</div></a><a href="/zh-CN_blogs/tags/"><div class="headline">标签</div><div class="length-num">23</div></a><a href="/zh-CN_blogs/categories/"><div class="headline">分类</div><div class="length-num">10</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/dt1dr"><i class="fab fa-github"></i><span>GitHub</span></a></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%89%8D%E8%A8%80"><span class="toc-number">1.</span> <span class="toc-text">前言</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AF%B9%E8%A7%92%E7%AD%89%E4%BB%B7%E5%8F%98%E6%8D%A2%E4%B8%8E%E7%BC%A9%E6%94%BE%E4%BB%A3%E4%BB%B7"><span class="toc-number">2.</span> <span class="toc-text">对角等价变换与缩放代价</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#s-%E8%B6%8A%E5%A4%A7%E8%B6%8A%E5%A5%BD%E5%90%97%EF%BC%9F%E6%89%8B%E7%AE%97%E4%B8%8E%E7%BB%9F%E8%AE%A1%E8%A7%84%E5%BE%8B"><span class="toc-number">3.</span> <span class="toc-text">s 越大越好吗？手算与统计规律</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%90%9C%E7%B4%A2-alpha-%E4%B8%8E%E9%80%90%E7%BB%84%E6%88%AA%E6%96%AD"><span class="toc-number">4.</span> <span class="toc-text">搜索 $\alpha$ 与逐组截断</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%84%E5%A4%A7%E5%B0%8F%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="toc-number">5.</span> <span class="toc-text">组大小与适用边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B0%8F%E5%AE%9E%E9%AA%8C"><span class="toc-number">6.</span> <span class="toc-text">小实验</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E4%B8%8E%E5%BB%B6%E4%BC%B8%E9%98%85%E8%AF%BB"><span class="toc-number">7.</span> <span class="toc-text">参考与延伸阅读</span></a></li></ol></div></div><div class="card-widget card-post-series"><div class="item-headline"><i class="fa-solid fa-layer-group"></i><span>系列文章</span></div><div class="aside-list"><div class="aside-list-item"><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/14/num-awq/" title="数值计算：AWQ 与对角缩放">数值计算：AWQ 与对角缩放</a><time datetime="2026-12-14T20:00:00.000Z" title="发表于 2026-12-14 14:00:00">2026-12-14</time></div></div><div class="aside-list-item"><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化">数值计算：量化误差度量与分组量化</a><time datetime="2026-12-12T17:15:00.000Z" title="发表于 2026-12-12 11:15:00">2026-12-12</time></div></div><div class="aside-list-item"><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/17/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0%EF%BC%9A%E6%95%B0%E5%80%BC%E7%B2%BE%E5%BA%A6/" title="数值计算：矩阵计算中的舍入误差与低精度">数值计算：矩阵计算中的舍入误差与低精度</a><time datetime="2026-11-18T04:09:22.000Z" title="发表于 2026-11-17 22:09:22">2026-11-17</time></div></div></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/12/14/num-awq/" title="数值计算：AWQ 与对角缩放"><img src="/zh-CN_blogs/img/NumCover.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="数值计算：AWQ 与对角缩放"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/14/num-awq/" title="数值计算：AWQ 与对角缩放">数值计算：AWQ 与对角缩放</a><time datetime="2026-12-14T20:00:00.000Z" title="发表于 2026-12-14 14:00:00">2026-12-14</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化"><img src="/zh-CN_blogs/img/NumCover.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="数值计算：量化误差度量与分组量化"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/12/num-quant-error/" title="数值计算：量化误差度量与分组量化">数值计算：量化误差度量与分组量化</a><time datetime="2026-12-12T17:15:00.000Z" title="发表于 2026-12-12 11:15:00">2026-12-12</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照"><img src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="GPU 算子：CUDA C、Triton 与 TileLang 对照"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/12/04/gpu-kernel-dsl/" title="GPU 算子：CUDA C、Triton 与 TileLang 对照">GPU 算子：CUDA C、Triton 与 TileLang 对照</a><time datetime="2026-12-04T16:45:00.000Z" title="发表于 2026-12-04 10:45:00">2026-12-04</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/11/26/infer-bucketing/" title="推理运行时：动态步数、图缓存与形状分桶"><img src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="推理运行时：动态步数、图缓存与形状分桶"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/26/infer-bucketing/" title="推理运行时：动态步数、图缓存与形状分桶">推理运行时：动态步数、图缓存与形状分桶</a><time datetime="2026-11-26T20:10:00.000Z" title="发表于 2026-11-26 14:10:00">2026-11-26</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理"><img src="/zh-CN_blogs/img/MLsysCover2.webp" onerror="this.onerror=null;this.src='/zh-CN_blogs/img/404.jpg'" alt="推理运行时：图执行下的提交开销、隐式同步与显存管理"/></a><div class="content"><a class="title" href="/zh-CN_blogs/2026/11/22/infer-cuda-graph/" title="推理运行时：图执行下的提交开销、隐式同步与显存管理">推理运行时：图执行下的提交开销、隐式同步与显存管理</a><time datetime="2026-11-22T17:30:00.000Z" title="发表于 2026-11-22 11:30:00">2026-11-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2020 - 2026 By dt1dr</span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/zh-CN_blogs/js/utils.js"></script><script src="/zh-CN_blogs/js/main.js"></script><div class="js-pjax"><script>(() => {
+  const changeScriptToMath = article => {
+    article.querySelectorAll('script[type^="math/tex"]').forEach(el => {
+      const display = /mode=display/.test(el.type)
+      const node = document.createElement(display ? 'div' : 'span')
+      node.textContent = display
+        ? `$$${el.textContent}$$`
+        : `$${el.textContent}$`
+      el.parentNode.replaceChild(node, el)
+    })
+  }
+
+  const loadMathjax = () => {
+    const article = document.getElementById('article-container')
+    if (!article || article.querySelector('.hbe-container')) return
+    changeScriptToMath(article)
+
+    if (!window.MathJax) {
+      window.MathJax = {
+        loader: {
+          load: [
+            // Four font extension packages (optional)
+            //- '[tex]/bbm',
+            //- '[tex]/bboldx',
+            //- '[tex]/dsfont',
+            '[tex]/mhchem',
+            'ui/lazy'
+          ],
+          paths: {
+            'mathjax-newcm': '[mathjax]/../@mathjax/mathjax-newcm-font',
+
+            //- // Four font extension packages (optional)
+            //- 'mathjax-bbm-extension': '[mathjax]/../@mathjax/mathjax-bbm-font-extension',
+            //- 'mathjax-bboldx-extension': '[mathjax]/../@mathjax/mathjax-bboldx-font-extension',
+            //- 'mathjax-dsfont-extension': '[mathjax]/../@mathjax/mathjax-dsfont-font-extension',
+            'mathjax-mhchem-extension': '[mathjax]/../@mathjax/mathjax-mhchem-font-extension'
+          }
+        },
+        output: {
+          font: 'mathjax-newcm',
+        },
+        tex: {
+          inlineMath: [['$', '$'], ['\\(', '\\)']],
+          tags: 'none',
+          packages: {
+            '[+]': [
+              'mhchem'
+            ]
+          }
+        },
+        chtml: {
+          scale: 1.1
+        },
+        options: {
+          lazyMargin: '200px',
+          enableMenu: true,
+          menuOptions: {
+            settings: {
+              enrich: false  // Turn off Braille and voice narration text automatic generation
+            }
+          },
+        }
+      }
+
+      const script = document.createElement('script')
+      script.src = 'https://cdn.jsdelivr.net/npm/mathjax/tex-mml-chtml.min.js'
+      script.id = 'MathJax-script'
+      script.async = true
+      document.head.appendChild(script)
+    } else {
+      MathJax.typesetClear()
+      MathJax.typesetPromise([ article ])
+    }
+  }
+
+  btf.addGlobalFn('encrypt', loadMathjax, 'mathjax')
+  if (window.pjax) loadMathjax()
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadMathjax)
+  else loadMathjax()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners and stale content before re-rendering
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      const oldError = item.querySelector('.mermaid-error')
+      if (oldError) oldError.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/zh-CN_blogs/js/search/local-search.js"></script></div></div></body></html>
